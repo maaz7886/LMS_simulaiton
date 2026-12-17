@@ -1,0 +1,1856 @@
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  AlertTriangle,
+  Award,
+  BarChart3,
+  BookOpen,
+  Briefcase,
+  Camera,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Compass,
+  Copy,
+  FileSearch,
+  HelpCircle,
+  Maximize2,
+  RotateCcw,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  TrendingUp,
+  Users,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import {
+  QualityPreset,
+  getDialogueNode,
+  useSimulationStore,
+} from '../store/useSimulationStore';
+import {
+  CertificationName,
+  V1_PROTOTYPE_ACCOUNTS,
+} from '../dialogue/wisprMissions';
+import { NORTHSTAR_SAMPLE_COMPLAINTS } from '../dialogue/northstarMissions';
+import { CHARACTERS } from '../company-data/officeLayout';
+import { NORTHSTAR_CHARACTERS } from '../company-data/northstarLayout';
+import { officeAudio } from '../audio/officeAudio';
+import {
+  CohortSharedState,
+  LiveMcqOptionKey,
+  getCohortState,
+  getOrCreateLearnerId,
+  subscribeCohortState,
+  submitMcqResponse,
+} from '../store/cohortSync';
+
+type DrawerTab = 'journal' | 'evidence' | 'team' | 'workspace' | 'settings' | null;
+
+const ALL_CERTIFICATIONS: CertificationName[] = [
+  'Generative AI Fundamentals',
+  'AI Agents and Orchestration',
+  'AI Native Project Management',
+  'AI Product Management',
+];
+
+const NORTHSTAR_CERTIFICATIONS: CertificationName[] = [
+  'AI Foundation',
+  'AI Agents & Orchestration',
+  'AI-Native Project Management',
+  'AI-Native Product Management',
+];
+
+const CERTIFICATION_BRIEFS: Record<
+  CertificationName,
+  { focus: string; phases: string; tip: string }
+> = {
+  'AI Foundation': {
+    focus: 'LLM model selection, tokens, rulebook prompting, and cost/speed trade-offs.',
+    phases: 'Phase 3',
+    tip: 'Right-sized models + Kavita’s fraud rulebook beat both cheapest ($2) and biggest ($9) models.',
+  },
+  'AI Agents & Orchestration': {
+    focus: 'n8n workflow guardrails, human approval branches, context summarization, and injection defense.',
+    phases: 'Phase 5',
+    tip: 'AI only tags & drafts; Sneha approves money >$500 and Imran handles all fraud.',
+  },
+  'AI-Native Project Management': {
+    focus: 'As-is shadowing, Triple Constraint (Scope/Time/Cost), outcome pricing, and resisting old-model reflexes.',
+    phases: 'Phases 1 & 2',
+    tip: 'Don’t cut hourly rates and add analysts—redesign delivery with AI + per-complaint pricing.',
+  },
+  'AI-Native Product Management': {
+    focus: 'Human/agent task maps, 3 Stop Rules, analyst reskilling transition, and Boardroom defense.',
+    phases: 'Phases 4 & 6',
+    tip: 'Publish the Reskilling Plan early so Meera & the 59 analysts stay engaged.',
+  },
+  'Generative AI Fundamentals': {
+    focus: 'Prompt engineering (CO-STAR), model tiering, latency (<5s), and token cost control.',
+    phases: 'Phase 2',
+    tip: 'Avoid raw context stuffing and add domain caching to stop token blowouts.',
+  },
+  'AI Agents and Orchestration': {
+    focus: 'Multi-zone n8n workflows, RBAC schema isolation, and Human-in-the-Loop approval gates.',
+    phases: 'Phase 4',
+    tip: 'Never rely on keyword blocklists alone or auto-send to Fortune 500s without approval.',
+  },
+  'AI Native Project Management': {
+    focus: 'Project charters, Human–Agent RACI, MoSCoW prioritization, and crisis scope control.',
+    phases: 'Phase 3 (+ Scope Creeps)',
+    tip: 'Protect sprint timelines by deferring unbudgeted requests to V4.',
+  },
+  'AI Product Management': {
+    focus: 'User discovery, uncoached usability testing, adoption recovery, and Boardroom ROI.',
+    phases: 'Phases 1, 5 & 6',
+    tip: 'Verify real rep workflows first and keep prep time ≤ 10 min/account.',
+  },
+};
+
+const PHASE_BRIEFS: Record<number, { goal: string; watchOut: string }> = {
+  1: {
+    goal: 'Interview Tanay & Priya to uncover why sales prep takes 40 min/account.',
+    watchOut: 'Don’t jump straight into coding before observing Priya’s 3-tab workflow.',
+  },
+  2: {
+    goal: 'Design the LLM pipeline with Karan & handle Rahul’s first scope request.',
+    watchOut: 'Watch for uncached token blowouts and unbudgeted LinkedIn auto-DMs.',
+  },
+  3: {
+    goal: 'Lock the Charter & RACI with Arjun, fix the 18-month stale crisis, and manage Tanay.',
+    watchOut: 'Use >90-day freshness filters and MoSCoW trade-offs to protect the Friday pilot.',
+  },
+  4: {
+    goal: 'Wire the 4-zone n8n agent with Karan & lock RBAC + Human Approval with Neha.',
+    watchOut: 'Patch prompt-injection leaks at the schema level, not with keyword lists.',
+  },
+  5: {
+    goal: 'Recover Priya from Shadow Excel and log her uncoached V3 FlowPulse usability trial.',
+    watchOut: 'Pair with Riya & Arjun on schema validation so research time hits ≤ 10m.',
+  },
+  6: {
+    goal: 'Present your 7-Day Pilot Scorecard and defend ROI & scaling in the Boardroom.',
+    watchOut: 'You need Trust ≥ 45%, Budget > ₹0, Timeline > 0d, and 0 unresolved failures.',
+  },
+};
+
+const WALKTHROUGH_STEPS = [
+  {
+    title: '1/3 · Phase & Certification Tracker',
+    body: 'The top-left badge shows your active Phase (1–6) and Official Certification. Click the yellow certification pill anytime to read what that certification tests and what to do next.',
+  },
+  {
+    title: '2/3 · Exploring the 3D Office',
+    body: 'Click anywhere on the oak floor to walk, or click the yellow "Go to ..." button (or any teammate with a ! badge) to start a conversation. Use WASD to pan, O for overview, and R to reset camera.',
+  },
+  {
+    title: '3/3 · Decisions, Scope Creeps & Guardrails',
+    body: 'Your choices drive Budget, Timeline, Trust, Morale, and Research Time (40m → ≤10m). Defend against Scope Creeps and resolve Production/Security Failures to pass the Phase 6 Boardroom Gate!',
+  },
+];
+
+export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
+  workspaceOpenNonce = 0,
+}) => {
+  const {
+    activeProject,
+    day,
+    currentPhase,
+    phaseLabel,
+    activeCertificationBadge,
+    simulatedTime,
+    currentMission,
+    budget,
+    daysRemaining,
+    trust,
+    morale,
+    researchTime,
+    targetResearchTime,
+    costPerComplaint,
+    deliveryMargin,
+    runMode,
+    progress,
+    activeDialogueNodeId,
+    availableMissionChar,
+    lastConsequence,
+    onboardingDismissed,
+    journal,
+    decisionLog,
+    evidence,
+    initialAccountChoice,
+    usabilityLog,
+    scopeCreepsAccepted,
+    activeFailures,
+    privacyBreaches,
+    v1Unlocked,
+    v2Unlocked,
+    v3Unlocked,
+    simulationCompleted,
+    pilotHalted,
+    qualityPreset,
+    audioEnabled,
+    playerCustomization,
+    learnerTeam,
+    interactWithCharacter,
+    selectDialogueChoice,
+    completePhase5Usability,
+    submitBoardroomDefense,
+    savePostMortemAndReplay,
+    replayFromLastGate,
+    closeDialogue,
+    clearConsequence,
+    dismissOnboarding,
+    dismissCompletionModal,
+    backToProjects,
+    resetSimulation,
+    setQualityPreset,
+    toggleAudio,
+    triggerCameraOverview,
+    triggerCameraReset,
+  } = useSimulationStore();
+
+  const [drawer, setDrawer] = useState<DrawerTab>(null);
+  const [workspaceTab, setWorkspaceTab] = useState<'v1' | 'v2' | 'v3'>('v1');
+  const [journalTab, setJournalTab] = useState<'timeline' | 'decisions'>('decisions');
+  const [metricsExpanded, setMetricsExpanded] = useState(false);
+  const [copiedLog, setCopiedLog] = useState(false);
+  const [showCertBrief, setShowCertBrief] = useState(false);
+  const [tourStep, setTourStep] = useState(0);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [cohortState, setCohortState] = useState<CohortSharedState>(() =>
+    getCohortState()
+  );
+  const [selectedMcqOption, setSelectedMcqOption] =
+    useState<LiveMcqOptionKey | null>(null);
+  const [mcqRationale, setMcqRationale] = useState('');
+  const [dismissedFeedback, setDismissedFeedback] = useState<string | null>(
+    null
+  );
+  const [postMortemInput, setPostMortemInput] = useState('');
+  const [renewalChoice, setRenewalChoice] = useState<
+    'Renew as is' | 'Renew smaller' | 'Do not renew'
+  >('Renew smaller');
+  const [defenseText, setDefenseText] = useState('');
+
+  // Phase 5 Usability Test form state
+  const [usabilityTime, setUsabilityTime] = useState(7);
+  const [usabilityOverride, setUsabilityOverride] = useState(
+    'Overrode stale Account C; prioritized Account B'
+  );
+  const [usabilityConfusion, setUsabilityConfusion] = useState(
+    'Source date badge needed higher contrast'
+  );
+
+  useEffect(() => {
+    if (workspaceOpenNonce > 0) {
+      setDrawer('workspace');
+      setWorkspaceTab(v3Unlocked ? 'v3' : v2Unlocked ? 'v2' : 'v1');
+    }
+  }, [workspaceOpenNonce, v2Unlocked, v3Unlocked]);
+
+  useEffect(() => {
+    officeAudio.setEnabled(audioEnabled);
+  }, [audioEnabled]);
+
+  useEffect(() => {
+    return subscribeCohortState((next) => {
+      setCohortState(next);
+    });
+  }, []);
+
+  useEffect(() => {
+    setSelectedMcqOption(null);
+    setMcqRationale('');
+  }, [cohortState.activeMcq?.id]);
+
+  const isNorthstar = activeProject === 'northstar';
+  const projectChars = isNorthstar ? NORTHSTAR_CHARACTERS : CHARACTERS;
+
+  const activeNode = getDialogueNode(activeProject, activeDialogueNodeId);
+
+  const targetChar = availableMissionChar
+    ? projectChars.find((c) => c.id === availableMissionChar)
+    : null;
+
+  const formattedBudget = isNorthstar
+    ? `$${budget.toLocaleString('en-US')}`
+    : `₹${budget.toLocaleString('en-IN')}`;
+  const learnerId = getOrCreateLearnerId();
+  const activeMcq = cohortState.activeMcq;
+  const myMcqResponse = activeMcq
+    ? cohortState.responses.find((r) => r.learnerId === learnerId) ?? null
+    : null;
+  const showMentorFeedback =
+    Boolean(cohortState.mentorFeedback) &&
+    cohortState.mentorFeedback !== dismissedFeedback;
+
+  const toggleDrawer = (tab: Exclude<DrawerTab, null>) => {
+    officeAudio.playClick();
+    setDrawer((prev) => (prev === tab ? null : tab));
+  };
+
+  const handleCopyDecisionLog = () => {
+    const text = decisionLog
+      .map(
+        (d, i) =>
+          `${i + 1}. [${d.phase} | ${d.certification} | ${d.type.toUpperCase()}] ${d.choiceLabel} -> ${d.impactSummary} (${d.timestamp})`
+      )
+      .join('\n');
+    if (navigator.clipboard) {
+      void navigator.clipboard.writeText(text || 'No decisions logged yet.');
+    }
+    setCopiedLog(true);
+    setTimeout(() => setCopiedLog(false), 2000);
+  };
+
+  return (
+    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3.5 sm:p-4">
+      {/* TOP BAR */}
+      <div className="flex flex-wrap items-start justify-between gap-2.5">
+        {/* Top Left: Phase (1-6) + Clickable Certification Brief Pill */}
+        <div className="pointer-events-auto relative">
+          <div className="bg-white/92 backdrop-blur-md border border-[#064E3B]/15 rounded-xl px-3 py-2 shadow-sm flex items-center gap-2.5">
+            <div className="w-2 h-2 rounded-full bg-[#0F766E] animate-pulse shrink-0" />
+            <div className="text-xs leading-tight space-y-0.5">
+              <div className="flex items-center gap-2">
+                <p className="font-bold text-[#064E3B]">
+                  {isNorthstar ? 'Sahyadri Tech · Northstar' : 'Wispr Flow'} · Day {day} · {simulatedTime}
+                </p>
+                {isNorthstar && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
+                      runMode === 'practice'
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-emerald-100 text-[#064E3B]'
+                    }`}
+                  >
+                    {runMode}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    officeAudio.playClick();
+                    setShowCertBrief((v) => !v);
+                  }}
+                  title="Click for Certification & Phase Brief"
+                  className="px-1.5 py-0.5 rounded bg-[#FFD43B]/45 hover:bg-[#FFD43B] text-[#17211C] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  {activeCertificationBadge}
+                  <HelpCircle className="w-3 h-3 opacity-70" />
+                </button>
+              </div>
+              <p className="text-[11px] text-[#17211C]/75 font-medium">
+                Phase {phaseLabel}
+              </p>
+            </div>
+          </div>
+
+          <AnimatePresence>
+            {showCertBrief && !activeNode && (
+              <motion.div
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                className="mt-2 w-80 sm:w-96 bg-white/98 backdrop-blur-md border border-[#064E3B]/20 rounded-2xl p-3.5 shadow-xl text-xs space-y-2.5 z-30"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] font-mono uppercase text-[#0F766E] font-bold block">
+                      Active Certification Brief · {CERTIFICATION_BRIEFS[activeCertificationBadge].phases}
+                    </span>
+                    <h4 className="text-sm font-bold text-[#064E3B]">
+                      {activeCertificationBadge}
+                    </h4>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCertBrief(false)}
+                    className="p-1 rounded hover:bg-[#F5F7F6] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <p className="text-[#17211C]/80 leading-relaxed">
+                  {CERTIFICATION_BRIEFS[activeCertificationBadge].focus}
+                </p>
+                <div className="p-2.5 rounded-xl bg-[#F5F7F6] border border-[#064E3B]/10 space-y-1">
+                  <p className="font-bold text-[#064E3B]">Phase {currentPhase} Guide</p>
+                  <p className="text-[#17211C]/80">{PHASE_BRIEFS[currentPhase]?.goal}</p>
+                  <p className="text-[11px] text-amber-800 font-medium">
+                    Tip: {PHASE_BRIEFS[currentPhase]?.watchOut}
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  {(isNorthstar ? NORTHSTAR_CERTIFICATIONS : ALL_CERTIFICATIONS).map((c) => (
+                    <div
+                      key={c}
+                      className={`px-2 py-1 rounded-md text-[10px] font-semibold border ${
+                        c === activeCertificationBadge
+                          ? 'bg-[#064E3B] text-white border-[#064E3B]'
+                          : 'bg-[#F5F7F6] text-[#17211C]/70 border-[#064E3B]/10'
+                      }`}
+                    >
+                      {c}
+                    </div>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* Top Centre: Current Objective (hidden during dialogue to keep scene open) */}
+        {!activeNode && (
+          <div className="pointer-events-auto max-w-md bg-[#064E3B]/95 backdrop-blur-md text-white rounded-xl px-3.5 py-2 shadow-md text-center">
+            <span className="text-[9px] font-mono uppercase tracking-wider text-[#FFD43B] block">
+              Current Objective
+            </span>
+            <p className="text-xs font-medium leading-snug">{currentMission}</p>
+          </div>
+        )}
+
+        {/* Top Right: Primary Metric + Expandable Details */}
+        {!activeNode && (
+          <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                officeAudio.playClick();
+                setMetricsExpanded((v) => !v);
+              }}
+              className="bg-white/92 backdrop-blur-md border border-[#064E3B]/15 rounded-xl px-3 py-2 shadow-sm flex items-center gap-2.5 text-xs cursor-pointer hover:border-[#0F766E]/40 transition-colors"
+            >
+              <BarChart3 className="w-3.5 h-3.5 text-[#0F766E]" />
+              <span className="font-mono font-bold text-[#17211C]">
+                {isNorthstar ? `${researchTime}h / case` : `${researchTime} min/acct`}
+              </span>
+              <span className="text-[11px] text-[#064E3B] font-semibold">
+                {isNorthstar ? `Target ≤${targetResearchTime}h · $${costPerComplaint}` : `Target ≤${targetResearchTime}m`}
+              </span>
+              {metricsExpanded ? (
+                <ChevronUp className="w-3.5 h-3.5 text-[#17211C]/60" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 text-[#17211C]/60" />
+              )}
+            </button>
+
+            <AnimatePresence>
+              {metricsExpanded && (
+                <motion.div
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  className={`bg-white/95 backdrop-blur-md border border-[#064E3B]/15 rounded-xl px-3.5 py-2.5 shadow-lg grid gap-3 text-xs ${
+                    isNorthstar ? 'grid-cols-7' : 'grid-cols-5'
+                  }`}
+                >
+                  <div>
+                    <span className="text-[10px] text-[#17211C]/60 block">Budget</span>
+                    <span className="font-mono font-bold text-[#17211C]">{formattedBudget}</span>
+                  </div>
+                  {isNorthstar && (
+                    <>
+                      <div>
+                        <span className="text-[10px] text-[#17211C]/60 block">Price/Case</span>
+                        <span className="font-mono font-bold text-[#064E3B]">${costPerComplaint}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-[#17211C]/60 block">Margin</span>
+                        <span className="font-mono font-bold text-[#0F766E]">{deliveryMargin}%</span>
+                      </div>
+                    </>
+                  )}
+                  <div>
+                    <span className="text-[10px] text-[#17211C]/60 block">Time</span>
+                    <span className="font-mono font-bold text-[#17211C]">{daysRemaining}d</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#17211C]/60 block">
+                      {isNorthstar ? 'Client Trust' : 'Trust'}
+                    </span>
+                    <span className="font-mono font-bold text-[#064E3B]">{trust}%</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#17211C]/60 block">Morale</span>
+                    <span className="font-mono font-bold text-[#0F766E]">{morale}%</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#17211C]/60 block">
+                      {isNorthstar ? 'Wrong Fraud' : 'Progress'}
+                    </span>
+                    <span className="font-mono font-bold text-[#064E3B]">
+                      {isNorthstar ? privacyBreaches : `${progress}%`}
+                    </span>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
+      </div>
+
+      {/* CENTRE-BOTTOM OVERLAYS */}
+      <div className="flex flex-col items-center gap-2.5 mt-auto mb-2">
+        <AnimatePresence>
+          {(!onboardingDismissed || tourOpen) && !activeNode && (
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="pointer-events-auto max-w-md w-full bg-white/96 backdrop-blur-md border border-[#064E3B]/20 rounded-2xl p-4 shadow-xl text-xs space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="px-2 py-0.5 rounded-md bg-[#0F766E]/15 text-[#064E3B] text-[10px] font-bold uppercase">
+                  Guided Walkthrough
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    officeAudio.playClick();
+                    setTourOpen(false);
+                    dismissOnboarding();
+                  }}
+                  className="text-[11px] text-[#17211C]/60 hover:text-[#17211C] cursor-pointer"
+                >
+                  Skip Tour
+                </button>
+              </div>
+              <div className="space-y-1">
+                <p className="font-bold text-sm text-[#064E3B]">
+                  {WALKTHROUGH_STEPS[tourStep].title}
+                </p>
+                <p className="text-[#17211C]/80 leading-relaxed">
+                  {WALKTHROUGH_STEPS[tourStep].body}
+                </p>
+              </div>
+              <div className="flex items-center justify-between pt-1">
+                <div className="flex gap-1">
+                  {WALKTHROUGH_STEPS.map((_, idx) => (
+                    <span
+                      key={idx}
+                      className={`w-2 h-2 rounded-full ${
+                        idx === tourStep ? 'bg-[#064E3B]' : 'bg-[#064E3B]/20'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  {tourStep > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        officeAudio.playClick();
+                        setTourStep((s) => s - 1);
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-[#064E3B]/20 text-[#17211C] font-semibold cursor-pointer"
+                    >
+                      Back
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      officeAudio.playClick();
+                      if (tourStep < WALKTHROUGH_STEPS.length - 1) {
+                        setTourStep((s) => s + 1);
+                      } else {
+                        setTourOpen(false);
+                        setTourStep(0);
+                        dismissOnboarding();
+                      }
+                    }}
+                    className="px-3.5 py-1.5 rounded-lg bg-[#FFD43B] hover:bg-[#fcc419] text-[#17211C] font-bold cursor-pointer"
+                  >
+                    {tourStep < WALKTHROUGH_STEPS.length - 1 ? 'Next' : 'Start Simulation'}
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {lastConsequence && !activeNode && !drawer && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0 }}
+              className="pointer-events-auto max-w-lg bg-[#064E3B]/95 backdrop-blur-md text-white rounded-xl px-4 py-2.5 shadow-lg flex items-start justify-between gap-3 text-xs"
+            >
+              <div className="flex items-start gap-2">
+                <TrendingUp className="w-4 h-4 text-[#FFD43B] shrink-0 mt-0.5" />
+                <span>{lastConsequence}</span>
+              </div>
+              <button
+                type="button"
+                onClick={clearConsequence}
+                className="text-white/70 hover:text-white cursor-pointer"
+                aria-label="Dismiss update"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* COMPACT BOTTOM-ANCHORED CONVERSATION BAR */}
+        <AnimatePresence>
+          {activeNode && (
+            <motion.div
+              initial={{ opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 12 }}
+              className="pointer-events-auto max-w-2xl w-full bg-[#17211C]/94 backdrop-blur-md text-white border border-[#0F766E]/45 rounded-2xl p-3.5 sm:p-4 shadow-2xl space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 rounded-md bg-[#0F766E] text-white text-[10px] font-mono font-bold uppercase">
+                    {activeNode.speakerRole}
+                  </span>
+                  <h2 className="text-sm font-bold text-[#FFD43B]">
+                    {activeNode.speakerName}
+                  </h2>
+                  {activeNode.certification && (
+                    <span className="px-2 py-0.5 rounded-md bg-white/10 text-white/85 text-[10px] font-medium">
+                      {activeNode.certification}
+                    </span>
+                  )}
+                  {activeNode.alertType && (
+                    <span className="px-2 py-0.5 rounded-md bg-red-500/90 text-white text-[10px] font-bold uppercase">
+                      {activeNode.alertType === 'scope_creep'
+                        ? 'Scope Creep'
+                        : activeNode.alertType === 'failure'
+                          ? 'Failure Alert'
+                          : 'Urgent Crisis'}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    officeAudio.playClick();
+                    closeDialogue();
+                  }}
+                  className="p-1 rounded-lg hover:bg-white/10 text-white/70 hover:text-white cursor-pointer"
+                  aria-label="Close dialogue"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <p className="text-xs sm:text-sm text-white/95 leading-relaxed">
+                “{activeNode.text}”
+              </p>
+
+              {/* Phase 5 Interactive Uncoached Usability Test Panel */}
+              {activeNode.id === 'uncoached_usability_test' && (
+                <div className="rounded-xl bg-white/10 border border-white/15 p-3 space-y-2.5 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="p-2 rounded-lg bg-black/25">
+                      <span className="text-[10px] uppercase text-white/60 block">
+                        Your Phase 1 Baseline Pick
+                      </span>
+                      <span className="font-bold text-[#FFD43B]">
+                        {initialAccountChoice ?? 'Account B'}
+                      </span>
+                    </div>
+                    <div className="p-2 rounded-lg bg-[#064E3B]/60">
+                      <span className="text-[10px] uppercase text-white/70 block">
+                        FlowPulse V3 Evidence Ranking
+                      </span>
+                      <span className="font-bold text-white">
+                        Account B (120 emp · 4 AI Ops + CTO post)
+                      </span>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <label className="space-y-1">
+                      <span className="text-[10px] text-white/70 block">Time Taken (min)</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={40}
+                        value={usabilityTime}
+                        onChange={(e) => setUsabilityTime(Number(e.target.value) || 7)}
+                        className="w-full px-2 py-1 rounded bg-black/30 border border-white/20 text-white text-xs"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] text-white/70 block">1 Human Override</span>
+                      <input
+                        type="text"
+                        value={usabilityOverride}
+                        onChange={(e) => setUsabilityOverride(e.target.value)}
+                        className="w-full px-2 py-1 rounded bg-black/30 border border-white/20 text-white text-xs"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] text-white/70 block">1 UI Confusion Fix</span>
+                      <input
+                        type="text"
+                        value={usabilityConfusion}
+                        onChange={(e) => setUsabilityConfusion(e.target.value)}
+                        className="w-full px-2 py-1 rounded bg-black/30 border border-white/20 text-white text-xs"
+                      />
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      officeAudio.playSuccess();
+                      completePhase5Usability({
+                        timeTakenMin: usabilityTime,
+                        overrideNote: usabilityOverride,
+                        confusionPoint: usabilityConfusion,
+                      });
+                    }}
+                    className="w-full py-2 rounded-xl bg-[#FFD43B] hover:bg-[#fcc419] text-[#17211C] font-bold text-xs cursor-pointer"
+                  >
+                    Log Usability Metrics & Ship Riya’s UX Fix (Unlock V3 & Phase 6)
+                  </button>
+                </div>
+              )}
+
+              {/* Phase 6 Live 7-Day Pilot Scorecard */}
+              {(activeNode.id === 'boardroom_pitch' || activeNode.id === 'ns_boardroom_pitch') && (
+                <div className="grid grid-cols-5 gap-2 rounded-xl bg-white/10 border border-white/15 p-2.5 text-center text-xs">
+                  <div>
+                    <span className="text-[10px] text-white/60 block">
+                      {isNorthstar ? 'Resolution' : 'Prep Time'}
+                    </span>
+                    <span className="font-mono font-bold text-[#FFD43B]">
+                      {isNorthstar ? `${researchTime}h ($${costPerComplaint})` : `${researchTime}m`}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-white/60 block">
+                      {isNorthstar ? 'Margin' : 'Budget'}
+                    </span>
+                    <span className="font-mono font-bold text-white">
+                      {isNorthstar ? `${deliveryMargin}%` : formattedBudget}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-white/60 block">
+                      {isNorthstar ? 'Client Trust' : 'Trust'}
+                    </span>
+                    <span className="font-mono font-bold text-emerald-300">{trust}%</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-white/60 block">Morale</span>
+                    <span className="font-mono font-bold text-teal-300">{morale}%</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-white/60 block">
+                      {isNorthstar ? 'Wrong Fraud' : 'Privacy'}
+                    </span>
+                    <span
+                      className={`font-mono font-bold ${
+                        privacyBreaches === 0 ? 'text-emerald-300' : 'text-red-400'
+                      }`}
+                    >
+                      {isNorthstar
+                        ? privacyBreaches
+                        : privacyBreaches === 0
+                          ? '0 Breaches'
+                          : `${privacyBreaches} Breaches`}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Northstar Phase 6 Mentor-Graded Written Defense (>= 80 words) */}
+              {activeNode.id === 'ns_boardroom_pitch' && (() => {
+                const words = defenseText.trim().split(/\s+/).filter(Boolean).length;
+                const canSubmit = words >= 80;
+                return (
+                  <div className="rounded-xl bg-white/10 border border-white/15 p-3 space-y-2.5 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'Renew as is' as const, sub: 'Old model, discounted 20%' },
+                          { id: 'Renew smaller' as const, sub: 'Hybrid AI-native (~15 team, per complaint)' },
+                          { id: 'Do not renew' as const, sub: 'Fully AI-run with very small team' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setRenewalChoice(opt.id)}
+                          className={`p-2 rounded-lg border text-left cursor-pointer transition-colors ${
+                            renewalChoice === opt.id
+                              ? 'bg-[#FFD43B] text-[#17211C] border-[#FFD43B]'
+                              : 'bg-black/25 text-white border-white/15 hover:bg-white/15'
+                          }`}
+                        >
+                          <div className="font-bold">{opt.id}</div>
+                          <div className="text-[10px] opacity-80">{opt.sub}</div>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[10px] text-white/75">
+                        <span>Written Defense for Mentors (cite your KPIs, scope, pricing & guardrails)</span>
+                        <span className={canSubmit ? 'text-emerald-300 font-bold' : 'text-[#FFD43B] font-bold'}>
+                          {words} / 80 words min
+                        </span>
+                      </div>
+                      <textarea
+                        rows={3}
+                        value={defenseText}
+                        onChange={(e) => setDefenseText(e.target.value)}
+                        placeholder="Defend your renewal proposal using Resolution Time, Price/Complaint, Delivery Margin, Client Trust, Morale, and 0 Wrong Fraud Decisions..."
+                        className="w-full p-2 rounded-lg bg-black/30 border border-white/20 text-white text-xs focus:outline-none focus:border-[#FFD43B]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!canSubmit}
+                      onClick={() => {
+                        officeAudio.playSuccess();
+                        submitBoardroomDefense(renewalChoice, defenseText);
+                      }}
+                      className={`w-full py-2 rounded-xl font-bold text-xs transition-colors ${
+                        canSubmit
+                          ? 'bg-[#FFD43B] hover:bg-[#fcc419] text-[#17211C] cursor-pointer'
+                          : 'bg-white/15 text-white/50 cursor-not-allowed'
+                      }`}
+                    >
+                      {canSubmit
+                        ? `Submit ${renewalChoice} & Written Defense`
+                        : `Write at least ${80 - words} more word(s) to submit`}
+                    </button>
+                  </div>
+                );
+              })()}
+
+              {activeNode.choices.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {activeNode.choices.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        officeAudio.playSuccess();
+                        selectDialogueChoice(c);
+                      }}
+                      className="text-left px-3 py-2 rounded-xl border border-white/15 bg-white/10 hover:bg-[#FFD43B] hover:text-[#17211C] hover:border-[#FFD43B] transition-colors flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer"
+                    >
+                      <span className="leading-snug">{c.label}</span>
+                      <span className="inline-flex items-center gap-1 text-[10px] font-mono opacity-80 shrink-0">
+                        <Clock className="w-3 h-3" />
+                        {c.timeCostLabel}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* BOTTOM BAR */}
+      {!activeNode && (
+        <div className="flex flex-wrap items-end justify-between gap-2.5">
+          {/* Bottom Left: Expandable Drawers + Camera & Settings */}
+          <div className="pointer-events-auto flex items-center gap-1 bg-white/92 backdrop-blur-md border border-[#064E3B]/15 rounded-xl p-1 shadow-sm">
+            <button
+              type="button"
+              onClick={() => toggleDrawer('journal')}
+              className={`p-2 rounded-lg cursor-pointer transition-colors ${
+                drawer === 'journal' ? 'bg-[#064E3B] text-white' : 'hover:bg-[#F5F7F6] text-[#064E3B]'
+              }`}
+              title="Mission Journal & Decision Log"
+            >
+              <BookOpen className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleDrawer('evidence')}
+              className={`p-2 rounded-lg cursor-pointer transition-colors ${
+                drawer === 'evidence' ? 'bg-[#064E3B] text-white' : 'hover:bg-[#F5F7F6] text-[#064E3B]'
+              }`}
+              title="Evidence Collected"
+            >
+              <FileSearch className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleDrawer('team')}
+              className={`p-2 rounded-lg cursor-pointer transition-colors ${
+                drawer === 'team' ? 'bg-[#064E3B] text-white' : 'hover:bg-[#F5F7F6] text-[#064E3B]'
+              }`}
+              title="Team Directory"
+            >
+              <Users className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleDrawer('workspace')}
+              className={`p-2 rounded-lg cursor-pointer transition-colors ${
+                drawer === 'workspace' ? 'bg-[#064E3B] text-white' : 'hover:bg-[#F5F7F6] text-[#064E3B]'
+              }`}
+              title="PM Workstation"
+            >
+              <Briefcase className="w-4 h-4" />
+            </button>
+            <div className="w-px h-5 bg-[#064E3B]/15 mx-0.5" />
+            <button
+              type="button"
+              onClick={() => {
+                officeAudio.playClick();
+                triggerCameraOverview();
+              }}
+              className="p-2 rounded-lg hover:bg-[#F5F7F6] text-[#064E3B] cursor-pointer"
+              title="Full Office Overview (O)"
+            >
+              <Maximize2 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                officeAudio.playClick();
+                triggerCameraReset();
+              }}
+              className="p-2 rounded-lg hover:bg-[#F5F7F6] text-[#064E3B] cursor-pointer"
+              title="Reset Camera (R)"
+            >
+              <Camera className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleDrawer('settings')}
+              className={`p-2 rounded-lg cursor-pointer transition-colors ${
+                drawer === 'settings' ? 'bg-[#064E3B] text-white' : 'hover:bg-[#F5F7F6] text-[#064E3B]'
+              }`}
+              title="Quality & Audio Settings"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                officeAudio.playClick();
+                setTourStep(0);
+                setTourOpen((v) => !v);
+              }}
+              className={`p-2 rounded-lg cursor-pointer transition-colors ${
+                tourOpen ? 'bg-[#064E3B] text-white' : 'hover:bg-[#F5F7F6] text-[#064E3B]'
+              }`}
+              title="Guided Walkthrough & Certification Briefs"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                officeAudio.playClick();
+                resetSimulation();
+              }}
+              className="p-2 rounded-lg hover:bg-red-50 text-red-700 cursor-pointer"
+              title="Reset Simulation"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Bottom Centre: Single Contextual Next Action (or Phase Lock notice) */}
+          {isNorthstar && cohortState.phaseLockEnabled && currentPhase > cohortState.unlockedPhase ? (
+            <div className="pointer-events-auto inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-100 border border-amber-300 text-amber-950 text-xs font-bold shadow-md">
+              Waiting for your instructor to unlock Phase {currentPhase}...
+            </div>
+          ) : (
+            targetChar && (
+              <button
+                type="button"
+                onClick={() => {
+                  officeAudio.playClick();
+                  interactWithCharacter(targetChar.id);
+                }}
+                className="pointer-events-auto inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#FFD43B] hover:bg-[#fcc419] text-[#17211C] text-xs font-bold shadow-md cursor-pointer transition-transform active:scale-95"
+              >
+                <Compass className="w-3.5 h-3.5" />
+                Go to {targetChar.name} ({targetChar.role})
+              </button>
+            )
+          )}
+
+          {/* Bottom Right: Compact Controls Hint */}
+          <div className="hidden md:block text-[11px] text-[#17211C]/70 bg-white/85 backdrop-blur-sm px-2.5 py-1.5 rounded-lg border border-[#064E3B]/10">
+            Click floor to walk · WASD pan · R reset · O overview
+          </div>
+        </div>
+      )}
+
+      {/* ON-DEMAND DRAWER */}
+      <AnimatePresence>
+        {drawer && !activeNode && (
+          <motion.div
+            initial={{ opacity: 0, x: -20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -20 }}
+            className="pointer-events-auto fixed left-4 bottom-16 w-88 max-w-[92vw] max-h-[62vh] bg-white border border-[#064E3B]/20 rounded-2xl shadow-2xl p-4 overflow-y-auto z-30"
+          >
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-bold text-[#064E3B]">
+                {drawer === 'journal'
+                  ? 'Mission Journal & Decision Log'
+                  : drawer === 'evidence'
+                    ? 'Evidence Collected'
+                    : drawer === 'team'
+                      ? 'Team Directory'
+                      : drawer === 'workspace'
+                        ? 'PM Workstation'
+                        : 'Simulation Settings'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDrawer(null)}
+                className="p-1 rounded hover:bg-[#F5F7F6] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {drawer === 'journal' && (
+              <div className="space-y-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex gap-1 bg-[#F5F7F6] p-1 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => setJournalTab('decisions')}
+                      className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                        journalTab === 'decisions'
+                          ? 'bg-[#064E3B] text-white'
+                          : 'text-[#17211C]/70'
+                      }`}
+                    >
+                      Decision Log ({decisionLog.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setJournalTab('timeline')}
+                      className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                        journalTab === 'timeline'
+                          ? 'bg-[#064E3B] text-white'
+                          : 'text-[#17211C]/70'
+                      }`}
+                    >
+                      Timeline ({journal.length})
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyDecisionLog}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#F5F7F6] hover:bg-[#FFD43B]/40 text-[#064E3B] font-semibold cursor-pointer"
+                  >
+                    {copiedLog ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    {copiedLog ? 'Copied' : 'Export'}
+                  </button>
+                </div>
+
+                {journalTab === 'decisions' ? (
+                  decisionLog.length === 0 ? (
+                    <p className="text-[#17211C]/60">
+                      No decisions logged yet. Speak with Tanay (CEO) to begin Phase 1.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {decisionLog.map((d) => (
+                        <div
+                          key={d.id}
+                          className="p-2.5 rounded-lg bg-[#F5F7F6] border border-[#064E3B]/10 space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="px-1.5 py-0.5 rounded bg-[#0F766E]/15 text-[#064E3B] text-[10px] font-bold">
+                                {d.certification}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                  d.type === 'scope_creep'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : d.type === 'failure_recovery'
+                                      ? 'bg-red-100 text-red-800'
+                                      : 'bg-slate-200 text-slate-700'
+                                }`}
+                              >
+                                {d.type.replace('_', ' ')}
+                              </span>
+                            </div>
+                            <span className="font-mono text-[10px] text-[#17211C]/60">
+                              {d.timestamp}
+                            </span>
+                          </div>
+                          <p className="font-semibold text-[#17211C]">{d.choiceLabel}</p>
+                          <p className="text-[#17211C]/70 text-[11px]">{d.impactSummary}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )
+                ) : (
+                  <div className="space-y-2">
+                    {journal.map((j) => (
+                      <div
+                        key={j.id}
+                        className="p-2.5 rounded-lg bg-[#F5F7F6] border border-[#064E3B]/10"
+                      >
+                        <div className="flex justify-between font-semibold text-[#064E3B]">
+                          <span>{j.title}</span>
+                          <span className="font-mono text-[10px]">{j.timestamp}</span>
+                        </div>
+                        <p className="text-[#17211C]/75 mt-1">{j.detail}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {drawer === 'evidence' && (
+              <div className="space-y-2 text-xs">
+                {evidence.length === 0 ? (
+                  <p className="text-[#17211C]/60">
+                    No evidence collected yet. Talk to Tanay (CEO) and Priya.
+                  </p>
+                ) : (
+                  evidence.map((ev, i) => (
+                    <div
+                      key={i}
+                      className="p-2.5 rounded-lg bg-[#F5F7F6] border border-[#064E3B]/10 flex items-start gap-2"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#0F766E] shrink-0 mt-0.5" />
+                      <span>{ev}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {drawer === 'team' && (
+              <div className="space-y-2 text-xs">
+                {projectChars.filter((c) => c.id !== 'learner').map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setDrawer(null);
+                      interactWithCharacter(c.id);
+                    }}
+                    className="w-full text-left p-2.5 rounded-lg bg-[#F5F7F6] hover:bg-[#FFD43B]/40 border border-[#064E3B]/10 cursor-pointer"
+                  >
+                    <p className="font-bold text-[#064E3B]">
+                      {c.name} · {c.role}
+                    </p>
+                    <p className="text-[#17211C]/70">{c.personality}</p>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {drawer === 'workspace' && (
+              <div className="space-y-3 text-xs">
+                <div className="p-2.5 rounded-lg bg-[#F5F7F6] border border-[#064E3B]/10 space-y-1">
+                  <p className="font-bold text-[#064E3B]">Active Assignment</p>
+                  <p className="text-[#17211C]/80">{currentMission}</p>
+                </div>
+
+                {/* V1 / V2 / V3 Build Desk Version Tabs */}
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      {
+                        id: 'v1' as const,
+                        label: isNorthstar ? 'V1 · ChatGPT' : 'V1 · Lovable',
+                        status: v1Unlocked ? 'Unlocked' : 'Locked',
+                        unlocked: v1Unlocked,
+                      },
+                      {
+                        id: 'v2' as const,
+                        label: 'V2 · n8n',
+                        status: v2Unlocked ? 'Active' : 'Locked',
+                        unlocked: v2Unlocked,
+                      },
+                      {
+                        id: 'v3' as const,
+                        label: 'V3 · Antigravity',
+                        status: isNorthstar ? 'Post-Weekend' : v3Unlocked ? 'Shipped' : 'Locked',
+                        unlocked: v3Unlocked,
+                      },
+                    ] as const
+                  ).map((tab) => {
+                    const active = workspaceTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          officeAudio.playClick();
+                          setWorkspaceTab(tab.id);
+                        }}
+                        className={`p-2 rounded-lg border text-left cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#064E3B] text-white border-[#064E3B]'
+                            : 'bg-[#F5F7F6] text-[#17211C] border-[#064E3B]/15 hover:bg-emerald-50'
+                        }`}
+                      >
+                        <div className="font-bold text-[11px] leading-tight">
+                          {tab.label}
+                        </div>
+                        <div
+                          className={`text-[10px] font-mono mt-0.5 ${
+                            active
+                              ? 'text-emerald-200'
+                              : tab.unlocked
+                              ? 'text-[#0F766E]'
+                              : 'text-[#17211C]/50'
+                          }`}
+                        >
+                          {tab.status}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {workspaceTab === 'v1' && (
+                  <div className="p-2.5 rounded-lg bg-[#F5F7F6] border border-[#064E3B]/15 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-bold text-[#064E3B]">
+                        {isNorthstar
+                          ? 'V1 · Maria Rulebook Prompt (ChatGPT)'
+                          : 'PQL Tracker v1 · Lovable Prototype'}
+                      </p>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                          v1Unlocked
+                            ? 'bg-emerald-100 text-[#064E3B]'
+                            : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {v1Unlocked ? 'Unlocked' : isNorthstar ? 'Phase 3 Spec' : 'Phase 2 Spec'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#17211C]/75">
+                      {isNorthstar
+                        ? '5 live class test complaints routed using Maria Lopez’s rulebook & Jamal’s fraud trigger:'
+                        : 'Rapid prototype scoring 3 buying signals while filtering out personal email domains before CRM sync.'}
+                    </p>
+                    <div className="space-y-1.5">
+                      {(isNorthstar
+                        ? NORTHSTAR_SAMPLE_COMPLAINTS.map((c) => ({
+                            name: `${c.id}: ${c.text}`,
+                            signal: 'Day 1 / Day 2 Class Test Complaint',
+                            status: c.route,
+                          }))
+                        : V1_PROTOTYPE_ACCOUNTS
+                      ).map((acc) => (
+                        <div
+                          key={acc.name}
+                          className="p-2 rounded bg-white border border-[#064E3B]/10 space-y-0.5 text-[11px]"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[#17211C]">{acc.name}</span>
+                            <span
+                              className={
+                                acc.status.includes('Excluded')
+                                  ? 'text-red-600 font-semibold'
+                                  : 'text-[#064E3B] font-semibold'
+                              }
+                            >
+                              {acc.status}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-[#17211C]/65">{acc.signal}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {workspaceTab === 'v2' && (
+                  <div className="p-2.5 rounded-lg bg-[#F5F7F6] border border-[#064E3B]/15 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-bold text-[#064E3B]">
+                        4-Zone n8n Architecture
+                      </p>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                          v2Unlocked
+                            ? 'bg-emerald-100 text-[#064E3B]'
+                            : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {v2Unlocked ? 'Active' : 'Phase 4 Spec'}
+                      </span>
+                    </div>
+                    <div className="space-y-1.5 text-[11px]">
+                      <div className="p-2 rounded bg-red-50 border border-red-200">
+                        <p className="font-bold text-red-800">
+                          1. Red Privacy Guardrail
+                        </p>
+                        <p className="text-red-900/75 text-[10px]">
+                          Strips PII, blocks personal domains, and enforces RBAC before LLM inference.
+                        </p>
+                      </div>
+                      <div className="text-center text-[10px] font-bold text-[#064E3B]/50">
+                        ↓
+                      </div>
+                      <div className="p-2 rounded bg-blue-50 border border-blue-200">
+                        <p className="font-bold text-blue-800">
+                          2. Blue Agent + 2 DB Tools
+                        </p>
+                        <p className="text-blue-900/75 text-[10px]">
+                          CO-STAR Agent (90d intent filter) querying CRM History DB + Product Usage DB.
+                        </p>
+                      </div>
+                      <div className="text-center text-[10px] font-bold text-[#064E3B]/50">
+                        ↓
+                      </div>
+                      <div className="p-2 rounded bg-amber-50 border border-amber-200">
+                        <p className="font-bold text-amber-800">
+                          3. Amber Regex Switch
+                        </p>
+                        <p className="text-amber-900/75 text-[10px]">
+                          Strict JSON schema & confidence router separating L3 review from L4 signals.
+                        </p>
+                      </div>
+                      <div className="text-center text-[10px] font-bold text-[#064E3B]/50">
+                        ↓
+                      </div>
+                      <div className="p-2 rounded bg-emerald-50 border border-emerald-200">
+                        <p className="font-bold text-emerald-800">
+                          4. Green L3/L4 + Audit
+                        </p>
+                        <p className="text-emerald-900/75 text-[10px]">
+                          L3 outreach queued for Rep approval; L4 routine updates logged with full audit trail.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {workspaceTab === 'v3' && (
+                  <div className="p-2.5 rounded-lg bg-[#F5F7F6] border border-[#064E3B]/15 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-bold text-[#064E3B]">
+                        FlowPulse · Antigravity Build
+                      </p>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                          v3Unlocked
+                            ? 'bg-emerald-100 text-[#064E3B]'
+                            : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {v3Unlocked ? 'Shipped' : 'Phase 5 Spec'}
+                      </span>
+                    </div>
+                    <div className="p-2 rounded bg-white border border-[#064E3B]/10 space-y-1 text-[11px]">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-[#064E3B]">
+                          Human-in-the-Loop Review
+                        </span>
+                        <span className="font-mono text-[10px] text-[#0F766E]">
+                          {researchTime}m / ≤{targetResearchTime}m target
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-[#17211C]/75">
+                        Evidence-backed account ranking with high-contrast source-date badges, one-click Rep override, and mandatory approval before external outreach.
+                      </p>
+                    </div>
+                    {usabilityLog ? (
+                      <div className="p-2 rounded bg-emerald-50 border border-emerald-200 space-y-1 text-[11px]">
+                        <p className="font-bold text-[#064E3B]">Phase 5 Usability Log</p>
+                        <p>Time: {usabilityLog.timeTakenMin}m/acct</p>
+                        <p>Override: {usabilityLog.overrideNote}</p>
+                        <p>UX Fix: {usabilityLog.confusionPoint}</p>
+                      </div>
+                    ) : (
+                      <div className="p-2 rounded bg-white border border-dashed border-[#064E3B]/20 text-[10px] text-[#17211C]/65">
+                        No Phase 5 usability trial logged yet. Run Priya&apos;s uncoached FlowPulse trial in Phase 5 to capture override &amp; timing metrics.
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {drawer === 'settings' && (
+              <div className="space-y-4 text-xs">
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5 font-bold text-[#064E3B]">
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>Graphics Quality</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(['performance', 'balanced', 'high'] as QualityPreset[]).map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => {
+                          officeAudio.playClick();
+                          setQualityPreset(q);
+                        }}
+                        className={`px-2 py-1.5 rounded-lg capitalize font-semibold cursor-pointer border ${
+                          qualityPreset === q
+                            ? 'bg-[#064E3B] text-white border-[#064E3B]'
+                            : 'bg-[#F5F7F6] text-[#17211C] border-[#064E3B]/15'
+                        }`}
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between p-2.5 rounded-lg bg-[#F5F7F6] border border-[#064E3B]/10">
+                  <div className="flex items-center gap-2 font-semibold text-[#17211C]">
+                    {audioEnabled ? (
+                      <Volume2 className="w-4 h-4 text-[#0F766E]" />
+                    ) : (
+                      <VolumeX className="w-4 h-4 text-[#17211C]/50" />
+                    )}
+                    <span>Office Sound & SFX</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={toggleAudio}
+                    className={`px-3 py-1 rounded-md font-bold cursor-pointer ${
+                      audioEnabled ? 'bg-[#0F766E] text-white' : 'bg-white border border-[#064E3B]/20 text-[#17211C]'
+                    }`}
+                  >
+                    {audioEnabled ? 'On' : 'Muted'}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    officeAudio.playClick();
+                    setDrawer(null);
+                    backToProjects();
+                  }}
+                  className="w-full py-2 rounded-lg bg-[#064E3B] hover:bg-[#0F766E] text-white font-bold cursor-pointer transition-colors"
+                >
+                  Switch Project (Northstar Bank / Wispr Flow)
+                </button>
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* PILOT HALTED / POST-MORTEM MODAL */}
+      <AnimatePresence>
+        {pilotHalted && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="pointer-events-auto fixed inset-0 z-40 bg-[#17211C]/75 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.94, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              className="max-w-lg w-full bg-white rounded-2xl border border-red-300 shadow-2xl overflow-hidden"
+            >
+              <div className="bg-red-700 text-white p-5 flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                  <ShieldAlert className="w-6 h-6" />
+                </div>
+                <div>
+                  <p className="text-[10px] font-mono uppercase tracking-wider text-red-200">
+                    Boardroom Gate Failed · Post-Mortem
+                  </p>
+                  <h2 className="text-lg font-bold">
+                    Pilot Halted — {isNorthstar ? 'Anjali & Sneha Rejected Launch' : 'Tanay & Neha Rejected Launch'}
+                  </h2>
+                </div>
+              </div>
+
+              <div className="p-5 space-y-3 text-xs">
+                <p className="text-[#17211C]/80 leading-relaxed">
+                  {isNorthstar
+                    ? 'Your Northstar pilot did not pass the Boardroom Gate (requires Wrong Fraud = 0, Trust ≥ 45%, Morale ≥ 45%, Budget > $0, Timeline > 0d, and 0 unresolved chaos events).'
+                    : 'Your FlowPulse pilot did not pass the Boardroom Readiness Gate (requires Trust ≥ 45%, Budget > ₹0, Timeline > 0d, and 0 unresolved failures).'}
+                </p>
+
+                <div className="rounded-xl bg-red-50 border border-red-200 p-3 space-y-1.5">
+                  <p className="font-bold text-red-800 flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    Root Causes Identified
+                  </p>
+                  <ul className="list-disc pl-4 space-y-1 text-red-900">
+                    {trust < 45 && <li>Stakeholder Trust fell to {trust}% (minimum 45% required).</li>}
+                    {morale < 45 && <li>Team Morale fell to {morale}% (minimum 45% required).</li>}
+                    {budget <= 0 && <li>Project Budget exhausted ({formattedBudget} remaining).</li>}
+                    {daysRemaining <= 0 && <li>Sprint Timeline exhausted (0 days remaining).</li>}
+                    {activeFailures.length > 0 && (
+                      <li>Unresolved Production/Security Failures: {activeFailures.join(', ')}.</li>
+                    )}
+                    {scopeCreepsAccepted.length > 0 && (
+                      <li>Accepted Scope Creeps: {scopeCreepsAccepted.join(', ')}.</li>
+                    )}
+                    {privacyBreaches > 0 && (
+                      <li>
+                        {isNorthstar
+                          ? `Wrong Fraud / Breach Count: ${privacyBreaches} (must stay 0).`
+                          : `Privacy Breaches Recorded: ${privacyBreaches}.`}
+                      </li>
+                    )}
+                  </ul>
+                </div>
+
+                {isNorthstar && (
+                  <label className="block space-y-1">
+                    <span className="font-bold text-[#064E3B] block">
+                      5-Line Post-Mortem (What broke, why, and what you would change)
+                    </span>
+                    <textarea
+                      rows={3}
+                      value={postMortemInput}
+                      onChange={(e) => setPostMortemInput(e.target.value)}
+                      placeholder="1. What broke... 2. Why... 3. What I will change..."
+                      className="w-full p-2.5 rounded-xl border border-[#064E3B]/20 text-xs focus:outline-none focus:border-[#0F766E]"
+                    />
+                  </label>
+                )}
+
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[#064E3B]/10">
+                  <button
+                    type="button"
+                    onClick={resetSimulation}
+                    className="px-3.5 py-2 rounded-xl border border-[#064E3B]/20 text-[#17211C] font-semibold cursor-pointer"
+                  >
+                    Restart Simulation
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      isNorthstar
+                        ? savePostMortemAndReplay(postMortemInput)
+                        : replayFromLastGate()
+                    }
+                    className="px-4 py-2 rounded-xl bg-[#FFD43B] hover:bg-[#fcc419] text-[#17211C] font-bold cursor-pointer"
+                  >
+                    Replay from Last Gate
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* SIMULATION COMPLETE / 4-CERTIFICATION SUMMARY MODAL */}
+      <AnimatePresence>
+        {simulationCompleted && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="pointer-events-auto fixed inset-0 z-40 bg-[#17211C]/70 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.94, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              className="max-w-xl w-full bg-white rounded-2xl border border-[#064E3B]/20 shadow-2xl overflow-hidden"
+            >
+              <div className="bg-[#064E3B] text-white p-5 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#FFD43B] text-[#17211C] flex items-center justify-center">
+                    <Award className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-mono uppercase tracking-wider text-[#FFD43B]">
+                      {isNorthstar ? 'Northstar Bank · Project 01 Complete' : 'Wispr Flow · Pilot Approved'}
+                    </p>
+                    <h2 className="text-lg font-bold">
+                      4-Certification Simulation Complete
+                    </h2>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={dismissCompletionModal}
+                  className="p-1 rounded-lg hover:bg-white/10 text-white/80 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 text-xs">
+                <div className="grid grid-cols-4 gap-2 text-center">
+                  <div className="p-2.5 rounded-xl bg-[#F5F7F6]">
+                    <span className="text-[10px] text-[#17211C]/60 block">
+                      {isNorthstar ? 'Resolution' : 'Research Time'}
+                    </span>
+                    <span className="font-mono font-bold text-sm text-[#064E3B]">
+                      {isNorthstar ? `${researchTime}h ($${costPerComplaint})` : `${researchTime}m/acct`}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-[#F5F7F6]">
+                    <span className="text-[10px] text-[#17211C]/60 block">Trust</span>
+                    <span className="font-mono font-bold text-sm text-[#064E3B]">{trust}%</span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-[#F5F7F6]">
+                    <span className="text-[10px] text-[#17211C]/60 block">Morale</span>
+                    <span className="font-mono font-bold text-sm text-[#0F766E]">{morale}%</span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-[#F5F7F6]">
+                    <span className="text-[10px] text-[#17211C]/60 block">Progress</span>
+                    <span className="font-mono font-bold text-sm text-[#064E3B]">{progress}%</span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {(isNorthstar ? NORTHSTAR_CERTIFICATIONS : ALL_CERTIFICATIONS).map((cert) => (
+                    <div
+                      key={cert}
+                      className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-2"
+                    >
+                      <ShieldCheck className="w-4 h-4 text-[#064E3B] shrink-0" />
+                      <span className="font-bold text-[#064E3B]">{cert}</span>
+                    </div>
+                  ))}
+                </div>
+
+                {isNorthstar && (
+                  <div className="p-3 rounded-xl bg-[#F5F7F6] border border-[#064E3B]/10 space-y-1">
+                    <p className="font-bold text-[#064E3B]">Project 01 Portfolio Outputs</p>
+                    <p className="text-[11px] text-[#17211C]/75">
+                      1. As-is workflow · 2. Charter (scope + pricing) · 3. Model scorecard + rulebook prompt · 4. Task map + approval rules + team transition plan · 5. n8n workflow · 6. Pilot scorecard + renewal pitch.
+                    </p>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#064E3B]/10">
+                  <button
+                    type="button"
+                    onClick={handleCopyDecisionLog}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F5F7F6] hover:bg-[#FFD43B]/40 text-[#064E3B] font-bold cursor-pointer"
+                  >
+                    {copiedLog ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                    {copiedLog ? 'Copied Decision Log' : `Export Decision Log (${decisionLog.length})`}
+                  </button>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={dismissCompletionModal}
+                      className="px-3.5 py-2 rounded-xl border border-[#064E3B]/20 text-[#17211C] font-semibold cursor-pointer"
+                    >
+                      Continue Exploring
+                    </button>
+                    <button
+                      type="button"
+                      onClick={resetSimulation}
+                      className="px-4 py-2 rounded-xl bg-[#FFD43B] hover:bg-[#fcc419] text-[#17211C] font-bold cursor-pointer"
+                    >
+                      Play Again
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* MENTOR FEEDBACK BANNER */}
+      <AnimatePresence>
+        {showMentorFeedback && cohortState.mentorFeedback && (
+          <motion.div
+            initial={{ y: -16, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: -16, opacity: 0 }}
+            className="pointer-events-auto fixed top-20 left-1/2 -translate-x-1/2 z-40 max-w-md w-[92%] bg-[#064E3B] text-white border border-[#FFD43B]/60 shadow-xl rounded-xl px-4 py-3 flex items-start justify-between gap-3"
+          >
+            <div className="space-y-0.5 text-xs">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-[#FFD43B] font-bold">
+                Mentor Feedback
+              </p>
+              <p className="text-white/95 leading-snug">
+                {cohortState.mentorFeedback}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDismissedFeedback(cohortState.mentorFeedback)}
+              className="p-1 rounded-lg hover:bg-white/15 text-white/80 hover:text-white cursor-pointer shrink-0"
+              aria-label="Dismiss mentor feedback"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* LIVE MENTOR MCQ OVERLAY */}
+      <AnimatePresence>
+        {activeMcq && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="pointer-events-auto fixed inset-0 z-50 bg-[#17211C]/75 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="max-w-lg w-full bg-white rounded-2xl border border-[#064E3B]/20 shadow-2xl overflow-hidden"
+            >
+              <div className="bg-[#064E3B] text-white px-5 py-4 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[10px] font-mono uppercase tracking-wider text-[#FFD43B] font-bold">
+                    Live Mentor MCQ · {learnerTeam}
+                  </p>
+                  <h2 className="text-sm font-bold leading-snug mt-0.5">
+                    Cohort Checkpoint Question
+                  </h2>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-mono">
+                  {cohortState.mcqRevealed
+                    ? 'Debrief Open'
+                    : myMcqResponse
+                    ? 'Locked'
+                    : 'Live'}
+                </span>
+              </div>
+
+              <div className="p-5 space-y-3.5 text-xs">
+                <p className="text-sm font-semibold text-[#17211C] leading-snug">
+                  {activeMcq.question}
+                </p>
+
+                <div className="space-y-2">
+                  {(['A', 'B', 'C', 'D'] as LiveMcqOptionKey[]).map((optKey) => {
+                    const isOptimal =
+                      cohortState.mcqRevealed && activeMcq.optimal === optKey;
+                    const isChosen =
+                      (myMcqResponse?.option ?? selectedMcqOption) === optKey;
+
+                    let cardClass =
+                      'bg-[#F5F7F6] border-[#064E3B]/15 text-[#17211C] hover:bg-emerald-50';
+                    if (cohortState.mcqRevealed) {
+                      if (isOptimal) {
+                        cardClass =
+                          'bg-emerald-50 border-emerald-600 text-[#064E3B] ring-1 ring-emerald-500';
+                      } else if (isChosen) {
+                        cardClass =
+                          'bg-amber-50 border-amber-400 text-amber-950';
+                      } else {
+                        cardClass =
+                          'bg-[#F5F7F6]/60 border-[#064E3B]/10 text-[#17211C]/70';
+                      }
+                    } else if (isChosen) {
+                      cardClass =
+                        'bg-[#064E3B] border-[#064E3B] text-white';
+                    }
+
+                    return (
+                      <button
+                        key={optKey}
+                        type="button"
+                        disabled={Boolean(myMcqResponse) || cohortState.mcqRevealed}
+                        onClick={() => {
+                          officeAudio.playClick();
+                          setSelectedMcqOption(optKey);
+                        }}
+                        className={`w-full text-left p-2.5 rounded-xl border transition-colors flex items-start gap-2.5 ${
+                          myMcqResponse || cohortState.mcqRevealed
+                            ? 'cursor-default'
+                            : 'cursor-pointer'
+                        } ${cardClass}`}
+                      >
+                        <span
+                          className={`w-5 h-5 rounded-md font-mono font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5 ${
+                            cohortState.mcqRevealed && isOptimal
+                              ? 'bg-emerald-600 text-white'
+                              : isChosen && !cohortState.mcqRevealed
+                              ? 'bg-white/20 text-white'
+                              : 'bg-white border border-[#064E3B]/20 text-[#064E3B]'
+                          }`}
+                        >
+                          {optKey}
+                        </span>
+                        <span className="leading-snug flex-1">
+                          {activeMcq.options[optKey]}
+                        </span>
+                        {cohortState.mcqRevealed && isOptimal && (
+                          <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {!myMcqResponse && !cohortState.mcqRevealed && (
+                  <div className="space-y-2.5 pt-1">
+                    <input
+                      type="text"
+                      value={mcqRationale}
+                      onChange={(e) => setMcqRationale(e.target.value)}
+                      placeholder="Optional 1-line rationale..."
+                      maxLength={140}
+                      className="w-full px-3 py-2 rounded-xl border border-[#064E3B]/20 bg-[#F5F7F6] text-xs text-[#17211C] focus:outline-none focus:border-[#064E3B]"
+                    />
+                    <button
+                      type="button"
+                      disabled={!selectedMcqOption}
+                      onClick={() => {
+                        if (!selectedMcqOption) return;
+                        officeAudio.playClick();
+                        submitMcqResponse({
+                          learnerId,
+                          learnerName: playerCustomization.displayName,
+                          team: learnerTeam,
+                          option: selectedMcqOption,
+                          rationale: mcqRationale.trim(),
+                          timestamp: new Date().toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          }),
+                        });
+                      }}
+                      className="w-full py-2.5 rounded-xl bg-[#FFD43B] hover:bg-[#fcc419] disabled:opacity-45 disabled:cursor-not-allowed text-[#17211C] font-bold cursor-pointer transition-colors"
+                    >
+                      Lock Answer
+                    </button>
+                  </div>
+                )}
+
+                {myMcqResponse && !cohortState.mcqRevealed && (
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[#064E3B] font-semibold flex items-center gap-2">
+                    <Clock className="w-4 h-4 shrink-0" />
+                    <span>
+                      Answer locked ({myMcqResponse.option}) — waiting for Mentor debrief...
+                    </span>
+                  </div>
+                )}
+
+                {cohortState.mcqRevealed && (
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1">
+                    <p className="font-bold text-[#064E3B]">
+                      Optimal Answer: {activeMcq.optimal}
+                    </p>
+                    <p className="text-[#17211C]/85 leading-relaxed">
+                      {activeMcq.explanation}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};

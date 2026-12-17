@@ -17,6 +17,8 @@ import {
   FileCheck,
   UserCheck,
   User,
+  Radio,
+  ShieldCheck,
 } from 'lucide-react';
 import { Logo } from '../common/Logo';
 import { useAuth } from '@/context/AuthContext';
@@ -58,6 +60,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       href: '/assessments',
       icon: FileCheck,
       active: pathname.startsWith('/assessments') || pathname.startsWith('/tests'),
+    },
+    {
+      name: 'Situation Room',
+      href: '/projects',
+      icon: Radio,
+      active: pathname.startsWith('/projects'),
     },
     {
       name: 'Performance',
@@ -104,6 +112,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
       href: '/assessments',
       icon: FileCheck,
       active: pathname.startsWith('/assessments') || pathname.startsWith('/tests'),
+    },
+    {
+      name: 'Situation Room',
+      href: '/projects',
+      icon: Radio,
+      active: pathname.startsWith('/projects'),
+    },
+    {
+      name: 'Admin Room',
+      href: '/admin',
+      icon: ShieldCheck,
+      active: pathname.startsWith('/admin'),
     },
     {
       name: 'Attendance',

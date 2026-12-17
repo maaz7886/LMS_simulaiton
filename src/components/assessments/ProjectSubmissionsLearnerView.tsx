@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { useProjectSubmissions } from '@/context/ProjectSubmissionsContext';
 import {
@@ -188,6 +189,16 @@ export const ProjectSubmissionsLearnerView: React.FC = () => {
             <p className="text-xs sm:text-sm text-brand-dark-ink/75 leading-relaxed">
               &ldquo;This is not just a course. This is an AI-native execution system. You don&apos;t just learn how execution works. You build and run it.&rdquo;
             </p>
+            <div className="pt-2">
+              <Link
+                href="/projects"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-[var(--radius-control)] bg-brand-mint hover:bg-brand-mint-hover text-brand-dark text-xs font-semibold transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Enter AIValytics Situation Room (Live PM Simulations)
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+            </div>
           </div>
 
           {/* Overall Completion Gauge */}
