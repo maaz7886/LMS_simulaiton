@@ -37,17 +37,17 @@ export const NORTHSTAR_PHASE_META: Record<
 };
 
 export const NORTHSTAR_INTRO_DATA = {
-  title: 'Sahyadri Tech · Northstar Delivery Centre',
-  subtitle: 'Project 01 · AI-Native PM Programme (Session 1 & Session 2)',
+  title: 'Sahyadri Tech (Pune) · Northstar Bank Delivery Centre',
+  subtitle: 'Project 01 · Phase 1 — Understanding the Existing Business',
   facts: [
-    'Sahyadri Tech runs Northstar Bank’s card-complaint contract: 59 analysts, 6 months, $4.96M, paid by the hour.',
-    'Anjali Mehta (Northstar COO): "An AI-native firm quoted us much less. Show us an AI-native way to run this, or we will not renew."',
-    'Mandate: Safe complaints 72h → ≤4h, Price/complaint $12 → ≤$5, Delivery Margin ≥25%, Wrong fraud = 0.',
+    'You are a Product & Project Manager at Sahyadri Tech (Pune, India) reporting to Delivery Head Ravi Menon.',
+    'Contract: 59 professionals (3 Team Leads 10y · 22 Senior Analysts 5y · 34 Analysts 2y) · 6 months · $4.96M · Time & Materials (Hourly).',
+    'Phase 1 Objective: Understand client requirements, hourly economics, and complaint operations before recommending any AI or automation changes.',
   ],
   fictionalAssumptions: [
-    'Fictional classroom simulation: Sahyadri Tech, Northstar Bank, and all figures (US dollars) are illustrative.',
-    'Keep the 59 analysts by moving them into reviewer, approver, and rulebook-owner roles.',
-    'Day 1 covers Phases 1–4; Day 2 covers Phase 5 n8n guardrails & Phase 6 Boardroom renewal pitch.',
+    'All companies, characters, operational records, and figures are fictional classroom materials.',
+    'Phase 1 Scope Only: Meet Ravi Menon (Cabin), Vikram Shah (Finance), Meera Iyer (Ops Floor), and complete your 4×4 As-Is Process Map at Your PM Desk.',
+    'Phase 2 remains locked until your instructor introduces the next assignment.',
   ],
 };
 

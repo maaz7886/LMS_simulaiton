@@ -1,6 +1,6 @@
 import React, { Suspense, useMemo, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { ContactShadows, Environment, Lightformer } from '@react-three/drei';
+import { ContactShadows, Environment, Html, Lightformer } from '@react-three/drei';
 import * as THREE from 'three';
 import { useSimulationStore } from './store/useSimulationStore';
 import { CompanyIntroScreen } from './screens/CompanyIntroScreen';
@@ -9,6 +9,8 @@ import { IsometricOffice } from './environment/IsometricOffice';
 import { IsometricCamera } from './environment/IsometricCamera';
 import { OfficeCharacters } from './characters/OfficeCharacters';
 import { GameHud } from './components/GameHud';
+import { NorthstarPhase1Overlay } from './components/NorthstarPhase1Overlay';
+import { useNorthstarPhase1Store } from './store/useNorthstarPhase1Store';
 
 function getTimeOfDayLighting(simulatedTime: string) {
   const lower = simulatedTime.toLowerCase();
@@ -110,71 +112,98 @@ export const App: React.FC = () => {
 
   return (
     <div className="relative w-full h-full bg-[#DCE8F2]">
-      <Canvas
-        shadows
-        dpr={dpr}
-        gl={{
-          antialias: true,
-          toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.04,
-          outputColorSpace: THREE.SRGBColorSpace,
-        }}
-        camera={{ position: [10.2, 10.5, 11.2], fov: 36, near: 0.1, far: 140 }}
-        className="w-full h-full"
+      <Suspense
+        fallback={
+          <div className="w-full h-full flex flex-col items-center justify-center gap-3 bg-[#DCE8F2] text-[#064E3B]">
+            <div className="w-8 h-8 rounded-full border-3 border-[#064E3B]/20 border-t-[#064E3B] animate-spin" />
+            <p className="text-xs font-semibold tracking-wide">Loading 3D Office...</p>
+          </div>
+        }
       >
-        <color attach="background" args={[lighting.sky]} />
-        <fog attach="fog" args={[lighting.fog, 28, 56]} />
-        <ambientLight intensity={lighting.ambientIntensity} color="#FFFBEB" />
-        <hemisphereLight args={[lighting.hemiSky, lighting.hemiGround, 0.65]} />
-        <directionalLight
-          position={lighting.sunPos}
-          intensity={lighting.sunIntensity}
-          color={lighting.sunColor}
-          castShadow
-          shadow-mapSize-width={shadowSize}
-          shadow-mapSize-height={shadowSize}
-          shadow-bias={-0.0004}
-          shadow-camera-left={-16}
-          shadow-camera-right={16}
-          shadow-camera-top={16}
-          shadow-camera-bottom={-16}
-        />
-        <Environment resolution={qualityPreset === 'performance' ? 64 : 128}>
-          <Lightformer
-            form="rect"
-            intensity={1.6}
-            color="#FFFBEB"
-            position={[0, 10, -5]}
-            rotation={[Math.PI / 2, 0, 0]}
-            scale={[18, 12, 1]}
+        <Canvas
+          shadows
+          dpr={dpr}
+          gl={{
+            antialias: true,
+            toneMapping: THREE.ACESFilmicToneMapping,
+            toneMappingExposure: 1.04,
+            outputColorSpace: THREE.SRGBColorSpace,
+          }}
+          camera={{ position: [10.2, 10.5, 11.2], fov: 36, near: 0.1, far: 140 }}
+          className="w-full h-full"
+        >
+          <color attach="background" args={[lighting.sky]} />
+          <fog attach="fog" args={[lighting.fog, 28, 56]} />
+          <ambientLight intensity={lighting.ambientIntensity} color="#FFFBEB" />
+          <hemisphereLight args={[lighting.hemiSky, lighting.hemiGround, 0.65]} />
+          <directionalLight
+            position={lighting.sunPos}
+            intensity={lighting.sunIntensity}
+            color={lighting.sunColor}
+            castShadow
+            shadow-mapSize-width={shadowSize}
+            shadow-mapSize-height={shadowSize}
+            shadow-bias={-0.0004}
+            shadow-camera-left={-16}
+            shadow-camera-right={16}
+            shadow-camera-top={16}
+            shadow-camera-bottom={-16}
           />
-          <Lightformer
-            form="rect"
-            intensity={1.2}
-            color="#E0F2FE"
-            position={[-12, 4, 0]}
-            rotation={[0, Math.PI / 2, 0]}
-            scale={[14, 6, 1]}
-          />
-        </Environment>
-        <Suspense fallback={null}>
-          <IsometricOffice onOpenWorkspace={() => setWorkspaceOpenNonce((n) => n + 1)} />
-          <OfficeCharacters />
-          {qualityPreset !== 'performance' && (
-            <ContactShadows
-              position={[0, 0.005, 0]}
-              opacity={0.34}
-              scale={28}
-              blur={1.8}
-              far={4}
-              frames={1}
-              resolution={qualityPreset === 'high' ? 512 : 256}
+          <Environment resolution={qualityPreset === 'performance' ? 64 : 128}>
+            <Lightformer
+              form="rect"
+              intensity={1.6}
+              color="#FFFBEB"
+              position={[0, 10, -5]}
+              rotation={[Math.PI / 2, 0, 0]}
+              scale={[18, 12, 1]}
             />
-          )}
-          <IsometricCamera />
-        </Suspense>
-      </Canvas>
+            <Lightformer
+              form="rect"
+              intensity={1.2}
+              color="#E0F2FE"
+              position={[-12, 4, 0]}
+              rotation={[0, Math.PI / 2, 0]}
+              scale={[14, 6, 1]}
+            />
+          </Environment>
+          <Suspense
+            fallback={
+              <Html center>
+                <div className="px-4 py-2.5 rounded-xl bg-white/95 border border-[#064E3B]/15 shadow-md flex items-center gap-2.5 text-xs font-semibold text-[#064E3B] whitespace-nowrap">
+                  <div className="w-4 h-4 rounded-full border-2 border-[#064E3B]/20 border-t-[#064E3B] animate-spin" />
+                  Loading 3D Office...
+                </div>
+              </Html>
+            }
+          >
+            <IsometricOffice
+              onOpenWorkspace={() => {
+                if (useSimulationStore.getState().activeProject === 'northstar') {
+                  useNorthstarPhase1Store.getState().openDrawer('pm_workstation');
+                } else {
+                  setWorkspaceOpenNonce((n) => n + 1);
+                }
+              }}
+            />
+            <OfficeCharacters />
+            {qualityPreset !== 'performance' && (
+              <ContactShadows
+                position={[0, 0.005, 0]}
+                opacity={0.34}
+                scale={28}
+                blur={1.8}
+                far={4}
+                frames={1}
+                resolution={qualityPreset === 'high' ? 512 : 256}
+              />
+            )}
+            <IsometricCamera />
+          </Suspense>
+        </Canvas>
+      </Suspense>
       <GameHud workspaceOpenNonce={workspaceOpenNonce} />
+      <NorthstarPhase1Overlay />
     </div>
   );
 };

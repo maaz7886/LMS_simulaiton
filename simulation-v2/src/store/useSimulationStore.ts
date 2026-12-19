@@ -21,6 +21,7 @@ import {
   NORTHSTAR_NODES,
   NORTHSTAR_PHASE_META,
 } from '../dialogue/northstarMissions';
+import { useNorthstarPhase1Store } from './useNorthstarPhase1Store';
 import { playerPositionRef } from './playerPositionRef';
 import {
   getOrCreateLearnerId,
@@ -262,7 +263,7 @@ function getInitialForProject(project: ProjectId) {
 const INITIAL_DATA = {
   ...getInitialForProject('northstar'),
   playerCustomization: {
-    displayName: 'You (PM)',
+    displayName: 'Maaz Patel',
     skinColor: '#E5B89B',
     hairColor: '#1F2937',
     shirtColor: '#064E3B',
@@ -332,8 +333,14 @@ export const useSimulationStore = create<SimulationState>()(
         playerPositionRef.x = PM_DESK_SEAT[0];
         playerPositionRef.z = PM_DESK_SEAT[2];
         playerPositionRef.facing = 0;
+        const currCust = get().playerCustomization;
+        const nextDisplayName =
+          project === 'northstar' && currCust.displayName === 'You (PM)'
+            ? 'Maaz Patel'
+            : currCust.displayName;
         set({
           ...getInitialForProject(project),
+          playerCustomization: { ...currCust, displayName: nextDisplayName },
           screen: 'intro',
         });
       },
@@ -395,6 +402,24 @@ export const useSimulationStore = create<SimulationState>()(
         );
 
         if (dist < 0.75) {
+          if (get().activeProject === 'northstar') {
+            const p1 = useNorthstarPhase1Store.getState();
+            if (charId === 'ravi') {
+              if (!p1.assignmentAccepted) p1.acceptAssignment();
+              p1.openDrawer(p1.scene === 7 ? 'phase1_complete' : p1.processMapSubmitted || p1.scene >= 6 ? 'ravi_debrief' : 'ravi_docs');
+            } else if (charId === 'riya') {
+              p1.openDrawer('vikram_finance');
+            } else if (charId === 'priya') {
+              p1.openDrawer('meera_floor');
+            } else {
+              set({
+                lastConsequence:
+                  'Phase 1 Scope: Focus on Ravi Menon (Cabin), Vikram Shah (Finance), Meera Iyer (Ops Floor), and Your PM Desk. Phase 2+ is locked.',
+              });
+            }
+            set({ activeZone: charDef.zoneId, pendingInteractionChar: null });
+            return;
+          }
           const nodeId = resolveDialogueNode(charId, get());
           set({
             activeDialogueNodeId: nodeId,
@@ -414,6 +439,29 @@ export const useSimulationStore = create<SimulationState>()(
       completeWalkPath: (finalPos, facing) => {
         const pending = get().pendingInteractionChar;
         if (pending) {
+          if (get().activeProject === 'northstar') {
+            const p1 = useNorthstarPhase1Store.getState();
+            if (pending === 'ravi') {
+              if (!p1.assignmentAccepted) p1.acceptAssignment();
+              p1.openDrawer(p1.scene === 7 ? 'phase1_complete' : p1.processMapSubmitted || p1.scene >= 6 ? 'ravi_debrief' : 'ravi_docs');
+            } else if (pending === 'riya') {
+              p1.openDrawer('vikram_finance');
+            } else if (pending === 'priya') {
+              p1.openDrawer('meera_floor');
+            } else {
+              set({
+                lastConsequence:
+                  'Phase 1 Scope: Focus on Ravi Menon (Cabin), Vikram Shah (Finance), Meera Iyer (Ops Floor), and Your PM Desk. Phase 2+ is locked.',
+              });
+            }
+            set({
+              playerPos: finalPos,
+              playerPath: [],
+              playerFacing: facing,
+              pendingInteractionChar: null,
+            });
+            return;
+          }
           const nodeId = resolveDialogueNode(pending, get());
           set({
             playerPos: finalPos,
@@ -848,8 +896,17 @@ export const useSimulationStore = create<SimulationState>()(
         playerPositionRef.x = PM_DESK_SEAT[0];
         playerPositionRef.z = PM_DESK_SEAT[2];
         playerPositionRef.facing = 0;
+        if (get().activeProject === 'northstar') {
+          useNorthstarPhase1Store.getState().resetPhase1();
+        }
+        const currCust = get().playerCustomization;
+        const nextDisplayName =
+          get().activeProject === 'northstar' && currCust.displayName === 'You (PM)'
+            ? 'Maaz Patel'
+            : currCust.displayName;
         set({
           ...getInitialForProject(get().activeProject),
+          playerCustomization: { ...currCust, displayName: nextDisplayName },
           runMode: wasDone ? 'practice' : get().runMode,
           screen: 'office',
           onboardingDismissed: false,
@@ -993,7 +1050,7 @@ function syncLearnerToCohort(state: SimulationState) {
   const latest = state.decisionLog[state.decisionLog.length - 1];
   publishLearnerProgress({
     id: getOrCreateLearnerId(),
-    name: state.playerCustomization.displayName || 'You (PM)',
+    name: state.playerCustomization.displayName || (state.activeProject === 'northstar' ? 'Maaz Patel' : 'You (PM)'),
     team: state.learnerTeam || 'Team 1',
     project: state.activeProject,
     currentPhase: state.currentPhase,

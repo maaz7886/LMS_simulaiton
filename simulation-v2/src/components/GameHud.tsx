@@ -37,6 +37,7 @@ import {
   V1_PROTOTYPE_ACCOUNTS,
 } from '../dialogue/wisprMissions';
 import { NORTHSTAR_SAMPLE_COMPLAINTS } from '../dialogue/northstarMissions';
+import { useNorthstarPhase1Store } from '../store/useNorthstarPhase1Store';
 import { CHARACTERS } from '../company-data/officeLayout';
 import { NORTHSTAR_CHARACTERS } from '../company-data/northstarLayout';
 import { officeAudio } from '../audio/officeAudio';
@@ -196,6 +197,7 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
     playerCustomization,
     learnerTeam,
     interactWithCharacter,
+    walkToPoint,
     selectDialogueChoice,
     completePhase5Usability,
     submitBoardroomDefense,
@@ -268,7 +270,65 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
   }, [cohortState.activeMcq?.id]);
 
   const isNorthstar = activeProject === 'northstar';
+  const p1Scene = useNorthstarPhase1Store((s) => s.scene);
+  const p1AssignmentAccepted = useNorthstarPhase1Store((s) => s.assignmentAccepted);
+  const p1ActiveDrawer = useNorthstarPhase1Store((s) => s.activeDrawer);
   const projectChars = isNorthstar ? NORTHSTAR_CHARACTERS : CHARACTERS;
+
+  const northstarObjective =
+    !p1AssignmentAccepted || p1Scene === 1
+      ? 'Meet Ravi Menon in the Delivery Head Cabin (Scene 01).'
+      : p1Scene === 2
+        ? 'Review Ravi Menon’s Client & Contract Briefs (Scene 02).'
+        : p1Scene === 3
+          ? 'Meet Vikram Shah at the Finance Desk (Scene 03).'
+          : p1Scene === 4
+            ? 'Shadow Meera Iyer on the Complaint Delivery Floor (Scene 04).'
+            : p1Scene === 5
+              ? 'Complete the 4×4 As-Is Process Map at Your PM Desk (Scene 05).'
+              : p1Scene === 6
+                ? 'Meet Ravi Menon for the Phase 1 Debrief (Scene 06).'
+                : 'Phase 1 Complete — Review Scorecard & PDF Deliverable (Scene 07).';
+
+  const northstarCta =
+    !p1AssignmentAccepted || p1Scene === 1
+      ? {
+          label: 'Go to Ravi Menon (Delivery Head Cabin)',
+          onClick: () => interactWithCharacter('ravi'),
+        }
+      : p1Scene === 2
+        ? {
+            label: 'Go to Ravi Menon (Client & Contract Briefs)',
+            onClick: () => interactWithCharacter('ravi'),
+          }
+        : p1Scene === 3
+          ? {
+              label: 'Go to Vikram Shah (Finance Desk)',
+              onClick: () => interactWithCharacter('riya'),
+            }
+          : p1Scene === 4
+            ? {
+                label: 'Go to Meera Iyer (Complaint Delivery Floor)',
+                onClick: () => interactWithCharacter('priya'),
+              }
+            : p1Scene === 5
+              ? {
+                  label: 'Go to Your PM Desk (4×4 Process Map)',
+                  onClick: () => {
+                    walkToPoint([-2.2, 0, 1.5], 'learner_desk');
+                    useNorthstarPhase1Store.getState().openDrawer('pm_workstation');
+                  },
+                }
+              : p1Scene === 6
+                ? {
+                    label: 'Go to Ravi Menon Debrief (Delivery Head Cabin)',
+                    onClick: () => interactWithCharacter('ravi'),
+                  }
+                : {
+                    label: 'Go to Phase 1 Complete (View Scorecard)',
+                    onClick: () =>
+                      useNorthstarPhase1Store.getState().openDrawer('phase1_complete'),
+                  };
 
   const activeNode = getDialogueNode(activeProject, activeDialogueNodeId);
 
@@ -380,9 +440,16 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
                 </p>
                 <div className="p-2.5 rounded-xl bg-[#F5F7F6] border border-[#064E3B]/10 space-y-1">
                   <p className="font-bold text-[#064E3B]">Phase {currentPhase} Guide</p>
-                  <p className="text-[#17211C]/80">{PHASE_BRIEFS[currentPhase]?.goal}</p>
+                  <p className="text-[#17211C]/80">
+                    {isNorthstar
+                      ? 'Shadow Ravi Menon, Vikram Shah & Meera Iyer to map the 4-step As-Is complaint workflow.'
+                      : PHASE_BRIEFS[currentPhase]?.goal}
+                  </p>
                   <p className="text-[11px] text-amber-800 font-medium">
-                    Tip: {PHASE_BRIEFS[currentPhase]?.watchOut}
+                    Tip:{' '}
+                    {isNorthstar
+                      ? 'Inspect all 3 briefs, run the hourly economics calculator, and shadow Meera’s 3 tickets before submitting.'
+                      : PHASE_BRIEFS[currentPhase]?.watchOut}
                   </p>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 pt-1">
@@ -410,7 +477,9 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
             <span className="text-[9px] font-mono uppercase tracking-wider text-[#FFD43B] block">
               Current Objective
             </span>
-            <p className="text-xs font-medium leading-snug">{currentMission}</p>
+            <p className="text-xs font-medium leading-snug">
+              {isNorthstar ? northstarObjective : currentMission}
+            </p>
           </div>
         )}
 
@@ -892,9 +961,18 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
             </button>
             <button
               type="button"
-              onClick={() => toggleDrawer('workspace')}
+              onClick={() => {
+                if (isNorthstar) {
+                  officeAudio.playClick();
+                  useNorthstarPhase1Store.getState().openDrawer('pm_workstation');
+                } else {
+                  toggleDrawer('workspace');
+                }
+              }}
               className={`p-2 rounded-lg cursor-pointer transition-colors ${
-                drawer === 'workspace' ? 'bg-[#064E3B] text-white' : 'hover:bg-[#F5F7F6] text-[#064E3B]'
+                (isNorthstar ? p1ActiveDrawer === 'pm_workstation' : drawer === 'workspace')
+                  ? 'bg-[#064E3B] text-white'
+                  : 'hover:bg-[#F5F7F6] text-[#064E3B]'
               }`}
               title="PM Workstation"
             >
@@ -965,6 +1043,18 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
             <div className="pointer-events-auto inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-100 border border-amber-300 text-amber-950 text-xs font-bold shadow-md">
               Waiting for your instructor to unlock Phase {currentPhase}...
             </div>
+          ) : isNorthstar ? (
+            <button
+              type="button"
+              onClick={() => {
+                officeAudio.playClick();
+                northstarCta.onClick();
+              }}
+              className="pointer-events-auto inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#FFD43B] hover:bg-[#fcc419] text-[#17211C] text-xs font-bold shadow-md cursor-pointer transition-transform active:scale-95"
+            >
+              <Compass className="w-3.5 h-3.5" />
+              {northstarCta.label}
+            </button>
           ) : (
             targetChar && (
               <button
@@ -1058,7 +1148,9 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
                 {journalTab === 'decisions' ? (
                   decisionLog.length === 0 ? (
                     <p className="text-[#17211C]/60">
-                      No decisions logged yet. Speak with Tanay (CEO) to begin Phase 1.
+                      {isNorthstar
+                        ? 'No decisions logged yet. Speak with Ravi Menon (Delivery Head Cabin) to begin Phase 1.'
+                        : 'No decisions logged yet. Speak with Tanay (CEO) to begin Phase 1.'}
                     </p>
                   ) : (
                     <div className="space-y-2">
@@ -1117,7 +1209,9 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
               <div className="space-y-2 text-xs">
                 {evidence.length === 0 ? (
                   <p className="text-[#17211C]/60">
-                    No evidence collected yet. Talk to Tanay (CEO) and Priya.
+                    {isNorthstar
+                      ? 'No evidence collected yet. Talk to Ravi Menon (Delivery Head Cabin) and Meera Iyer.'
+                      : 'No evidence collected yet. Talk to Tanay (CEO) and Priya.'}
                   </p>
                 ) : (
                   evidence.map((ev, i) => (
