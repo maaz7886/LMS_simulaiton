@@ -12,6 +12,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Sub-apps & generated docs have separate configs or assets:
+    "simulation-v2/**",
+    "northstar-phase1/**",
+    "Northstar-Simulation-Documentation/**",
   ]),
 ]);
 
