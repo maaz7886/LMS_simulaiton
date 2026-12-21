@@ -42,6 +42,71 @@ import {
   PHASE1_MCQS,
   PHASE1_PROCESS_MAP_ROWS,
 } from '../data/northstarPhase1Data';
+import {
+  Phase2DrawerMode,
+  Phase2Scene,
+  computePhase2Totals,
+  useNorthstarPhase2Store,
+} from '../store/useNorthstarPhase2Store';
+import {
+  PHASE2_DECISIONS,
+  PHASE2_MCQS,
+  PHASE2_STAKEHOLDERS,
+  SAMPLE_APPROVED_CHARTER,
+} from '../data/northstarPhase2Data';
+import {
+  Phase3DrawerMode,
+  Phase3Scene,
+  computePhase3Totals,
+  useNorthstarPhase3Store,
+} from '../store/useNorthstarPhase3Store';
+import {
+  PHASE3_DECISIONS,
+  PHASE3_MCQS,
+  SAMPLE_FEASIBILITY_REPORT,
+} from '../data/northstarPhase3Data';
+import {
+  Phase4DrawerMode,
+  Phase4Scene,
+  computePhase4Totals,
+  useNorthstarPhase4Store,
+} from '../store/useNorthstarPhase4Store';
+import {
+  EXAMPLE_PHASE4_RACI,
+  PHASE4_DECISIONS,
+  PHASE4_MCQS,
+  PHASE4_RACI_DELIVERABLES,
+  PHASE4_RACI_ROLES,
+} from '../data/northstarPhase4Data';
+import {
+  Phase5DrawerMode,
+  Phase5Scene,
+  UatOutcome,
+  computePhase5Totals,
+  useNorthstarPhase5Store,
+} from '../store/useNorthstarPhase5Store';
+import {
+  PHASE5_DECISIONS,
+  PHASE5_MCQS,
+  PHASE5_TEST_CASES,
+  SAMPLE_VALID_N8N_WORKFLOW,
+} from '../data/northstarPhase5Data';
+import {
+  Phase6Outcome,
+  computePhase6Totals,
+  computeReadinessSummary,
+  useNorthstarPhase6Store,
+} from '../store/useNorthstarPhase6Store';
+import {
+  computePhase7Totals,
+  useNorthstarPhase7Store,
+} from '../store/useNorthstarPhase7Store';
+import {
+  ProjectCompletionOutcome,
+  computeNorthstarFinalAssessment,
+  computePhase8Totals,
+  useNorthstarPhase8Store,
+} from '../store/useNorthstarPhase8Store';
 
 const INSTRUCTOR_PASSCODE = 'AIVALYTICS2026';
 
@@ -61,17 +126,126 @@ const PHASE1_SCENES: {
   { scene: 7, code: 'Scene 07', title: 'Phase 1 Complete', subtitle: 'Scorecard & PDF', drawer: 'phase1_complete' },
 ];
 
+const PHASE2_SCENES: {
+  scene: Phase2Scene;
+  code: string;
+  title: string;
+  subtitle: string;
+  drawer: Phase2DrawerMode;
+}[] = [
+  { scene: 1, code: 'Scene 01', title: 'Northstar Ultimatum', subtitle: 'Email & MCQ 1', drawer: 'client_email' },
+  { scene: 2, code: 'Scene 02', title: 'Ravi Initiation', subtitle: 'Concepts, MCQ 2 & Dec 1', drawer: 'ravi_initiation' },
+  { scene: 3, code: 'Scene 03', title: 'Stakeholder Discovery', subtitle: '6 Interviews & MCQ 3', drawer: 'stakeholder_interview' },
+  { scene: 4, code: 'Scene 04', title: 'Problem Statement', subtitle: 'Options, Draft, MCQ 4 & Dec 2', drawer: 'problem_statement' },
+  { scene: 5, code: 'Scene 05', title: 'Goals, Scope & Metrics', subtitle: 'Exercises, MCQ 5 & Dec 3', drawer: 'goals_scope_metrics' },
+  { scene: 6, code: 'Scene 06', title: 'Project Charter Builder', subtitle: '14-Field Charter (40 pts)', drawer: 'charter_builder' },
+  { scene: 7, code: 'Scene 07', title: 'Charter Approval', subtitle: 'Scorecard & PDF', drawer: 'phase2_complete' },
+];
+
+const PHASE3_SCENES: {
+  scene: Phase3Scene;
+  code: string;
+  title: string;
+  subtitle: string;
+  drawer: Phase3DrawerMode;
+}[] = [
+  { scene: 1, code: 'Scene 01', title: 'Charter Handoff', subtitle: 'Objectives & MCQ 1', drawer: 'ravi_charter_handoff' },
+  { scene: 2, code: 'Scene 02', title: 'Ankit Rao · AI Lab', subtitle: '9 Concepts & MCQ 2', drawer: 'ankit_concepts' },
+  { scene: 3, code: 'Scene 03', title: 'Opportunity Matrix', subtitle: '4×5 Assessment (30 pts)', drawer: 'opportunity_matrix' },
+  { scene: 4, code: 'Scene 04', title: 'Models & Cost Calc', subtitle: 'Model A/B/C & MCQ 3', drawer: 'model_economics' },
+  { scene: 5, code: 'Scene 05', title: 'Workflow vs Agent', subtitle: 'Arch, MCQ 4 & Dec 1', drawer: 'architecture_choice' },
+  { scene: 6, code: 'Scene 06', title: 'Risk & Prioritization', subtitle: 'Matrix, MCQ 5 & Dec 2-3', drawer: 'feasibility_prioritization' },
+  { scene: 7, code: 'Scene 07', title: 'Feasibility Report', subtitle: '16-Field Report (30 pts)', drawer: 'feasibility_report' },
+  { scene: 8, code: 'Scene 08', title: 'Solution Approval', subtitle: 'Scorecard & PDF', drawer: 'phase3_complete' },
+];
+
+const PHASE4_SCENES: {
+  scene: Phase4Scene;
+  code: string;
+  title: string;
+  subtitle: string;
+  drawer: Phase4DrawerMode;
+}[] = [
+  { scene: 1, code: 'Scene 01', title: 'Execution Handoff', subtitle: 'Continuity & MCQ 1', drawer: 'ravi_execution_handoff' },
+  { scene: 2, code: 'Scene 02', title: 'To-Be Process Map', subtitle: 'As-Is vs To-Be (8 pts)', drawer: 'to_be_process_map' },
+  { scene: 3, code: 'Scene 03', title: 'Autonomy Matrix', subtitle: '4 Levels & Dec 1', drawer: 'autonomy_matrix' },
+  { scene: 4, code: 'Scene 04', title: 'Workflow Builder', subtitle: 'Drag/Connect & MCQ 2', drawer: 'workflow_builder' },
+  { scene: 5, code: 'Scene 05', title: 'SOP to AI Prompts', subtitle: 'Harness & MCQ 3', drawer: 'sop_instructions' },
+  { scene: 6, code: 'Scene 06', title: 'WBS Builder', subtitle: '5 Categories (10 pts)', drawer: 'wbs_builder' },
+  { scene: 7, code: 'Scene 07', title: 'RACI & Timeline', subtitle: 'Gantt, Dec 2 & MCQ 4', drawer: 'raci_timeline' },
+  { scene: 8, code: 'Scene 08', title: 'Risks & Exec Plan', subtitle: 'Register & 18-Field Plan', drawer: 'risk_plan_builder' },
+  { scene: 9, code: 'Scene 09', title: 'Plan Approval', subtitle: 'Scorecard & PDF', drawer: 'phase4_complete' },
+];
+
+const PHASE5_SCENES: {
+  scene: Phase5Scene;
+  code: string;
+  title: string;
+  subtitle: string;
+  drawer: Phase5DrawerMode;
+}[] = [
+  { scene: 1, code: 'Scene 01', title: 'Exec Kickoff', subtitle: 'Artifacts & MCQ 1', drawer: 'exec_kickoff' },
+  { scene: 2, code: 'Scene 02', title: 'n8n Environment', subtitle: 'Setup & MCQ 2', drawer: 'n8n_env' },
+  { scene: 3, code: 'Scene 03', title: 'Intake Build', subtitle: 'Payload & Sim', drawer: 'intake_build' },
+  { scene: 4, code: 'Scene 04', title: 'LLM Structured', subtitle: 'JSON & MCQ 3', drawer: 'llm_structured' },
+  { scene: 5, code: 'Scene 05', title: 'Business Systems', subtitle: 'Datasets & MCQ 4', drawer: 'business_systems' },
+  { scene: 6, code: 'Scene 06', title: 'Branching Logic', subtitle: '4 Paths & MCQ 5', drawer: 'conditional_branching' },
+  { scene: 7, code: 'Scene 07', title: 'HITL Governance', subtitle: 'Controls & Dec 1', drawer: 'hitl_governance' },
+  { scene: 8, code: 'Scene 08', title: 'Testing Lab', subtitle: 'TC01–08 & Defects', drawer: 'testing_lab' },
+  { scene: 9, code: 'Scene 09', title: 'API Challenge', subtitle: 'Mock & Dec 2', drawer: 'mid_project_challenge' },
+  { scene: 10, code: 'Scene 10', title: 'UAT & Demo', subtitle: 'n8n JSON & PDF', drawer: 'uat_demo' },
+];
+
 export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) => {
   const [unlocked, setUnlocked] = useState(false);
   const [passcode, setPasscode] = useState('');
   const [error, setError] = useState('');
-  const [activeTab, setActiveTab] = useState<'northstar_p1' | 'cohort'>(() =>
-    useSimulationStore.getState().activeProject === 'northstar' ? 'northstar_p1' : 'cohort'
+  const [activeTab, setActiveTab] = useState<'northstar_p1' | 'northstar_p2' | 'northstar_p3' | 'northstar_p4' | 'northstar_p5' | 'northstar_p6' | 'northstar_p7' | 'northstar_p8' | 'cohort'>(() =>
+    useSimulationStore.getState().activeProject === 'northstar'
+      ? useNorthstarPhase8Store.getState().phase8Active
+        ? 'northstar_p8'
+        : useNorthstarPhase7Store.getState().phase7Active
+          ? 'northstar_p7'
+          : useNorthstarPhase6Store.getState().phase6Active
+            ? 'northstar_p6'
+            : useNorthstarPhase5Store.getState().phase5Active
+              ? 'northstar_p5'
+              : useNorthstarPhase4Store.getState().phase4Active
+                ? 'northstar_p4'
+                : useNorthstarPhase3Store.getState().phase3Active
+                  ? 'northstar_p3'
+                  : useNorthstarPhase2Store.getState().phase2Active
+                    ? 'northstar_p2'
+                    : 'northstar_p1'
+      : 'cohort'
   );
   const [cohort, setCohort] = useState<CohortSharedState>(() => getCohortState());
   const [feedbackText, setFeedbackText] = useState('');
 
   const p1 = useNorthstarPhase1Store();
+  const p2 = useNorthstarPhase2Store();
+  const p3 = useNorthstarPhase3Store();
+  const p4 = useNorthstarPhase4Store();
+  const p5 = useNorthstarPhase5Store();
+  const p6 = useNorthstarPhase6Store();
+  const p7 = useNorthstarPhase7Store();
+  const p8 = useNorthstarPhase8Store();
+  const p2Totals = computePhase2Totals(p2);
+  const p3Totals = computePhase3Totals(p3);
+  const p4Totals = computePhase4Totals(p4);
+  const p5Totals = computePhase5Totals(p5);
+  const p6Totals = computePhase6Totals(p6);
+  const p7Totals = computePhase7Totals(p7);
+  const p8Totals = computePhase8Totals(p8);
+  const finalAss = computeNorthstarFinalAssessment();
+  const [p5ReviewFeedback, setP5ReviewFeedback] = useState('');
+  const [p5ReviewOutcome, setP5ReviewOutcome] = useState<UatOutcome>('Approved for controlled pilot');
+  const [p6ReviewFeedback, setP6ReviewFeedback] = useState('');
+  const [p6ReviewOutcome, setP6ReviewOutcome] = useState<Phase6Outcome>('Approved for controlled pilot');
+  const [p7ReviewFeedback, setP7ReviewFeedback] = useState('');
+  const [p8ReviewFeedback, setP8ReviewFeedback] = useState('');
+  const [p8ReviewOutcome, setP8ReviewOutcome] = useState<ProjectCompletionOutcome>('Project successfully completed');
+  const [demoStakeholderIdx, setDemoStakeholderIdx] = useState(0);
 
   // Custom MCQ form
   const [qText, setQText] = useState('');
@@ -212,7 +386,84 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                     : 'text-white/80 hover:text-white'
                 }`}
               >
-                Northstar Phase 1 Inspector
+                Northstar Phase 1
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('northstar_p2')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                  activeTab === 'northstar_p2'
+                    ? 'bg-[#FFD43B] text-[#17211C]'
+                    : 'text-white/80 hover:text-white'
+                }`}
+              >
+                Northstar Phase 2
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('northstar_p3')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                  activeTab === 'northstar_p3'
+                    ? 'bg-[#FFD43B] text-[#17211C]'
+                    : 'text-white/80 hover:text-white'
+                }`}
+              >
+                Northstar Phase 3
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('northstar_p4')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                  activeTab === 'northstar_p4'
+                    ? 'bg-[#FFD43B] text-[#17211C]'
+                    : 'text-white/80 hover:text-white'
+                }`}
+              >
+                Northstar Phase 4
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('northstar_p5')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                  activeTab === 'northstar_p5'
+                    ? 'bg-[#FFD43B] text-[#17211C]'
+                    : 'text-white/80 hover:text-white'
+                }`}
+              >
+                Northstar Phase 5
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('northstar_p6')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                  activeTab === 'northstar_p6'
+                    ? 'bg-[#FFD43B] text-[#17211C]'
+                    : 'text-white/80 hover:text-white'
+                }`}
+              >
+                Phase 6
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('northstar_p7')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                  activeTab === 'northstar_p7'
+                    ? 'bg-[#FFD43B] text-[#17211C]'
+                    : 'text-white/80 hover:text-white'
+                }`}
+              >
+                Phase 7
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('northstar_p8')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                  activeTab === 'northstar_p8'
+                    ? 'bg-[#FFD43B] text-[#17211C]'
+                    : 'text-white/80 hover:text-white'
+                }`}
+              >
+                Phase 8 · 800-Pt
               </button>
               <button
                 type="button"
@@ -223,7 +474,7 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                     : 'text-white/80 hover:text-white'
                 }`}
               >
-                Cohort Sync Live Class Controls
+                Cohort Sync
               </button>
             </div>
             <button
@@ -237,7 +488,818 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
           </div>
         </div>
 
-        {activeTab === 'northstar_p1' ? (
+        {activeTab === 'northstar_p6' ? (
+          <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-[#064E3B]">Phase 6 — Deployment &amp; Change Management Controls</h2>
+                <p className="text-slate-500">Score: {p6Totals.total}/100 · Readiness: {computeReadinessSummary(p6.readinessStates).label} · Outcome: {p6.phase6Outcome}</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    useSimulationStore.getState().selectProject('northstar');
+                    useSimulationStore.getState().enterOffice();
+                    p6.unlockPhase6();
+                    p6.enterPhase6(true);
+                    onExit();
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#064E3B] text-white font-bold cursor-pointer"
+                >
+                  {p6.phase6Active ? 'Phase 6 Active (Open 3D)' : 'Launch Phase 6 (Practice if P5 unapproved)'}
+                </button>
+                <button type="button" onClick={p6.togglePhase6Pause} className="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 font-bold cursor-pointer">
+                  {p6.phase6Paused ? 'Resume Phase 6' : 'Pause Phase 6'}
+                </button>
+                <button type="button" onClick={() => (p6.phase7Locked ? p6.unlockPhase7() : p6.lockPhase7())} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 font-bold cursor-pointer">
+                  {p6.phase7Locked ? 'Phase 7 Locked (Unlock)' : 'Phase 7 Unlocked (Lock)'}
+                </button>
+                <button type="button" onClick={p6.resetPhase6} className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 font-bold cursor-pointer">
+                  Reset Phase 6
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
+              <select value={p6ReviewOutcome} onChange={(e) => setP6ReviewOutcome(e.target.value as Phase6Outcome)} className="rounded border border-slate-200 bg-white p-1.5">
+                <option value="Approved for controlled pilot">Approved for controlled pilot</option>
+                <option value="Conditional approval">Conditional approval</option>
+                <option value="Rejected — revisions required">Rejected — revisions required</option>
+              </select>
+              <input value={p6ReviewFeedback} onChange={(e) => setP6ReviewFeedback(e.target.value)} placeholder="Instructor feedback..." className="rounded border border-slate-200 bg-white px-2 py-1.5" />
+              <button type="button" onClick={() => p6.approveInstructorReview(p6ReviewOutcome, p6ReviewFeedback)} className="rounded-lg bg-[#064E3B] text-white font-bold px-3 py-1.5 cursor-pointer">
+                Record Phase 6 Decision
+              </button>
+            </div>
+          </div>
+        ) : activeTab === 'northstar_p7' ? (
+          <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-[#064E3B]">Phase 7 — Performance Monitoring &amp; Optimization Controls</h2>
+                <p className="text-slate-500">Score: {p7Totals.total}/100 · Evaluated Cases: {Object.keys(p7.evalAssessments).length}/30 · Phase 8 Approved: {p7.approvedForPhase8 ? 'Yes' : 'No'}</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    useSimulationStore.getState().selectProject('northstar');
+                    useSimulationStore.getState().enterOffice();
+                    p7.unlockPhase7();
+                    p7.enterPhase7(true);
+                    onExit();
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#064E3B] text-white font-bold cursor-pointer"
+                >
+                  {p7.phase7Active ? 'Phase 7 Active (Open 3D)' : 'Launch Phase 7 (Practice if P6 unapproved)'}
+                </button>
+                <button type="button" onClick={p7.togglePhase7Pause} className="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 font-bold cursor-pointer">
+                  {p7.phase7Paused ? 'Resume Phase 7' : 'Pause Phase 7'}
+                </button>
+                <button type="button" onClick={() => (p7.phase8Locked ? p7.unlockPhase8() : p7.lockPhase8())} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 font-bold cursor-pointer">
+                  {p7.phase8Locked ? 'Phase 8 Locked (Unlock)' : 'Phase 8 Unlocked (Lock)'}
+                </button>
+                <button type="button" onClick={p7.resetPhase7} className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 font-bold cursor-pointer">
+                  Reset Phase 7
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
+              <input value={p7ReviewFeedback} onChange={(e) => setP7ReviewFeedback(e.target.value)} placeholder="Instructor optimization review feedback..." className="sm:col-span-2 rounded border border-slate-200 bg-white px-2 py-1.5" />
+              <div className="flex gap-2">
+                <button type="button" onClick={() => p7.approveInstructorReview(true, p7ReviewFeedback)} className="flex-1 rounded-lg bg-[#064E3B] text-white font-bold px-3 py-1.5 cursor-pointer">
+                  Approve Phase 7
+                </button>
+                <button type="button" onClick={() => p7.approveInstructorReview(false, p7ReviewFeedback)} className="rounded-lg border border-rose-300 bg-rose-50 text-rose-800 font-bold px-3 py-1.5 cursor-pointer">
+                  Reject
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : activeTab === 'northstar_p8' ? (
+          <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-[#064E3B]">Phase 8 — Project Closure &amp; 800-Mark Final Assessment</h2>
+                <p className="text-slate-500">Phase 8: {p8Totals.total}/100 · Overall: {finalAss.totalEarned}/800 ({finalAss.overallPct}% · {finalAss.band}) · Verified: {finalAss.verified_marks}/800</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    useSimulationStore.getState().selectProject('northstar');
+                    useSimulationStore.getState().enterOffice();
+                    p8.unlockPhase8();
+                    p8.enterPhase8(true);
+                    onExit();
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#064E3B] text-white font-bold cursor-pointer"
+                >
+                  {p8.phase8Active ? 'Phase 8 Active (Open 3D)' : 'Launch Phase 8 (Practice if P7 unapproved)'}
+                </button>
+                <button type="button" onClick={p8.togglePhase8Pause} className="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 font-bold cursor-pointer">
+                  {p8.phase8Paused ? 'Resume Phase 8' : 'Pause Phase 8'}
+                </button>
+                <button type="button" onClick={p8.resetPhase8} className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 font-bold cursor-pointer">
+                  Reset Phase 8
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
+              <select value={p8ReviewOutcome} onChange={(e) => setP8ReviewOutcome(e.target.value as ProjectCompletionOutcome)} className="rounded border border-slate-200 bg-white p-1.5">
+                <option value="Project successfully completed">Project successfully completed</option>
+                <option value="Completed with documented conditions">Completed with documented conditions</option>
+                <option value="Revisions required">Revisions required</option>
+              </select>
+              <input value={p8ReviewFeedback} onChange={(e) => setP8ReviewFeedback(e.target.value)} placeholder="Final closure feedback..." className="rounded border border-slate-200 bg-white px-2 py-1.5" />
+              <button type="button" onClick={() => p8.approveInstructorClosure(p8ReviewOutcome, p8ReviewFeedback)} className="rounded-lg bg-[#064E3B] text-white font-bold px-3 py-1.5 cursor-pointer">
+                Record Final Closure
+              </button>
+            </div>
+            <div className="bg-slate-900 text-emerald-200 rounded-xl p-3 font-mono text-[11px] overflow-x-auto">
+              <pre>{JSON.stringify(finalAss.lmsPayload, null, 2)}</pre>
+            </div>
+          </div>
+        ) : activeTab === 'northstar_p5' ? (
+          <div className="space-y-6">
+            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-[#064E3B] flex items-center gap-2">
+                    <Compass className="w-4 h-4 text-[#0F766E]" />
+                    Phase 5 — AI Workflow Development &amp; Testing (n8n) Controls
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Configure n8n URL, verify learner tests/UAT, or reset Phase 5 independently.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      useSimulationStore.getState().selectProject('northstar');
+                      useSimulationStore.getState().enterOffice();
+                      p5.unlockPhase5();
+                      p5.enterPhase5(true);
+                      onExit();
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[#064E3B] text-white text-xs font-bold cursor-pointer"
+                  >
+                    {p5.phase5Active ? 'Phase 5 Active (Open 3D)' : 'Unlock & Launch Phase 5'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => (p5.phase5Locked ? p5.unlockPhase5() : p5.lockPhase5())}
+                    className="px-3 py-1.5 rounded-lg bg-[#FFD43B] text-[#17211C] text-xs font-bold cursor-pointer"
+                  >
+                    {p5.phase5Locked ? 'Unlock Phase 5' : 'Lock Phase 5'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={p5.togglePhase5Pause}
+                    className="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-xs font-bold cursor-pointer"
+                  >
+                    {p5.phase5Paused ? 'Resume Phase 5' : 'Pause Phase 5'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => (p5.phase6Locked ? p5.unlockPhase6() : p5.lockPhase6())}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    {p5.phase6Locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                    {p5.phase6Locked ? 'Phase 6 Locked (Unlock)' : 'Phase 6 Unlocked (Lock)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={p5.resetPhase5}
+                    className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Reset Phase 5
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <span className="font-bold">Instructor-Provided n8n URL:</span>
+                <input
+                  type="text"
+                  value={p5.n8nUrl}
+                  onChange={(e) => p5.setN8nUrl(e.target.value)}
+                  className="flex-1 min-w-[220px] rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-mono"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {PHASE5_SCENES.map((sc) => (
+                  <button
+                    key={sc.scene}
+                    type="button"
+                    onClick={() => {
+                      useSimulationStore.getState().selectProject('northstar');
+                      useSimulationStore.getState().enterOffice();
+                      p5.unlockPhase5();
+                      p5.enterPhase5(true);
+                      p5.unlockScene(sc.scene);
+                      p5.openDrawer(sc.drawer);
+                      onExit();
+                    }}
+                    className={`text-left p-2.5 rounded-xl border text-xs cursor-pointer ${
+                      p5.scene === sc.scene
+                        ? 'bg-[#064E3B] border-[#064E3B] text-white'
+                        : 'bg-slate-50 border-slate-200 hover:border-[#0F766E]'
+                    }`}
+                  >
+                    <p className="font-mono text-[10px] font-bold opacity-80">{sc.code}</p>
+                    <p className="font-bold mt-0.5 leading-tight">{sc.title}</p>
+                    <p className="text-[10px] opacity-75 mt-0.5">{sc.subtitle}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Phase 5 Scorecard & Instructor Verification */}
+            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-4 text-xs">
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <h2 className="text-sm font-bold text-[#064E3B]">
+                  Phase 5 Scorecard: {p5Totals.total}/100 (Provisional: {p5Totals.provisionalTotal}/100 · Pending Instructor: {p5Totals.pendingInstructorMarks})
+                </h2>
+                <span className="font-semibold">UAT Outcome: {p5.uatOutcome}</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>MCQs</span><p className="text-lg font-bold">{p5Totals.mcqPoints} / 25</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Tech Build</span><p className="text-lg font-bold">{p5Totals.techPoints} / 25</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Testing</span><p className="text-lg font-bold">{p5Totals.testingPoints} / 20</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Decisions</span><p className="text-lg font-bold">{p5Totals.decisionPoints} / 10</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>UAT</span><p className="text-lg font-bold">{p5Totals.uatPoints} / 20</p></div>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="font-bold text-slate-900">Instructor Test Case Verification (TC01–TC08):</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {PHASE5_TEST_CASES.map((tc) => {
+                    const rec = p5.testCases[tc.id];
+                    return (
+                      <label key={tc.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer">
+                        <span><strong>{tc.id}</strong> ({rec.status})</span>
+                        <input
+                          type="checkbox"
+                          checked={rec.instructorVerified}
+                          onChange={() => p5.toggleInstructorVerifyTest(tc.id)}
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                <p className="font-bold text-[#064E3B]">Instructor Final UAT Review (+8 instructor marks when Approved):</p>
+                <div className="flex flex-wrap gap-2">
+                  <select value={p5ReviewOutcome} onChange={(e) => setP5ReviewOutcome(e.target.value as UatOutcome)} className="rounded-lg border border-slate-200 bg-white p-1.5">
+                    <option value="Approved for controlled pilot">Approved for controlled pilot</option>
+                    <option value="Conditioned — revisions required">Conditioned — revisions required</option>
+                    <option value="Not approved — critical requirements unresolved">Not approved — critical requirements unresolved</option>
+                  </select>
+                  <input value={p5ReviewFeedback} onChange={(e) => setP5ReviewFeedback(e.target.value)} placeholder="Instructor review feedback..." className="flex-1 min-w-[200px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5" />
+                  <button
+                    type="button"
+                    onClick={() => p5.approveInstructorReview(p5ReviewOutcome, p5ReviewFeedback)}
+                    className="px-4 py-1.5 rounded-lg bg-[#064E3B] text-white font-bold cursor-pointer"
+                  >
+                    Record Instructor Review
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Keys & Example Valid n8n JSON */}
+            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3 text-xs">
+              <h2 className="text-sm font-bold text-[#064E3B]">Phase 5 Answer Keys &amp; Example Valid n8n Workflow JSON</h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {PHASE5_MCQS.map((m) => (
+                  <div key={m.id} className="border border-slate-200 rounded-xl p-3">
+                    <p className="font-bold text-[#064E3B]">{m.title} · Correct: {m.correct}</p>
+                    <p className="text-slate-600">{m.correctFeedback}</p>
+                  </div>
+                ))}
+                {PHASE5_DECISIONS.map((d) => (
+                  <div key={d.id} className="border border-slate-200 rounded-xl p-3 bg-amber-50/40">
+                    <p className="font-bold text-[#0F766E]">{d.title} · Correct: {d.correct}</p>
+                    <p className="text-slate-600">{d.feedback}</p>
+                  </div>
+                ))}
+              </div>
+              <pre className="bg-slate-900 text-emerald-100 rounded-xl p-3 text-[10px] overflow-x-auto max-h-44">
+                {JSON.stringify(SAMPLE_VALID_N8N_WORKFLOW, null, 2)}
+              </pre>
+            </div>
+          </div>
+        ) : activeTab === 'northstar_p4' ? (
+          <div className="space-y-6">
+            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-[#064E3B] flex items-center gap-2">
+                    <Compass className="w-4 h-4 text-[#0F766E]" />
+                    Phase 4 — Workflow Design &amp; Execution Planning Controls
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Instructor demonstrations do not modify graded learner records.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      useSimulationStore.getState().selectProject('northstar');
+                      useSimulationStore.getState().enterOffice();
+                      p4.unlockPhase4();
+                      p4.enterPhase4();
+                      onExit();
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[#064E3B] text-white text-xs font-bold cursor-pointer"
+                  >
+                    {p4.phase4Active ? 'Phase 4 Active (Open 3D)' : 'Unlock & Launch Phase 4'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => (p4.phase4Locked ? p4.unlockPhase4() : p4.lockPhase4())}
+                    className="px-3 py-1.5 rounded-lg bg-[#FFD43B] text-[#17211C] text-xs font-bold cursor-pointer"
+                  >
+                    {p4.phase4Locked ? 'Unlock Phase 4' : 'Lock Phase 4'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => (p4.phase5Locked ? p4.unlockPhase5() : p4.lockPhase5())}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer flex items-center gap-1"
+                  >
+                    {p4.phase5Locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                    {p4.phase5Locked ? 'Phase 5 Locked (Unlock)' : 'Phase 5 Unlocked (Lock)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={p4.resetPhase4}
+                    className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Reset Phase 4
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                {PHASE4_SCENES.map((sc) => (
+                  <button
+                    key={sc.scene}
+                    type="button"
+                    onClick={() => {
+                      useSimulationStore.getState().selectProject('northstar');
+                      useSimulationStore.getState().enterOffice();
+                      p4.unlockPhase4();
+                      p4.enterPhase4();
+                      p4.unlockScene(sc.scene);
+                      p4.openDrawer(sc.drawer);
+                      onExit();
+                    }}
+                    className={`text-left p-2.5 rounded-xl border text-xs cursor-pointer ${
+                      p4.scene === sc.scene
+                        ? 'bg-[#064E3B] border-[#064E3B] text-white'
+                        : 'bg-slate-50 border-slate-200 hover:border-[#0F766E]'
+                    }`}
+                  >
+                    <p className="font-mono text-[10px] font-bold opacity-80">{sc.code}</p>
+                    <p className="font-bold mt-0.5 leading-tight">{sc.title}</p>
+                    <p className="text-[10px] opacity-75 mt-0.5">{sc.subtitle}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3">
+              <h2 className="text-sm font-bold text-[#064E3B]">
+                Phase 4 Learner Scorecard ({p4Totals.total} / 100 · {p4Totals.band})
+              </h2>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200"><span>MCQs</span><p className="text-lg font-bold">{p4Totals.mcqPoints} / 20</p></div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200"><span>Workflow &amp; AI</span><p className="text-lg font-bold">{p4Totals.workflowAndRespPoints} / 30</p></div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200"><span>Decisions</span><p className="text-lg font-bold">{p4Totals.decisionPoints} / 10</p></div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200"><span>WBS &amp; RACI</span><p className="text-lg font-bold">{p4Totals.wbsAndRaciPoints} / 20</p></div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200"><span>Exec Plan</span><p className="text-lg font-bold">{p4Totals.executionPlanPoints} / 20</p></div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3 text-xs">
+              <h2 className="text-sm font-bold text-[#064E3B]">
+                Example RACI Matrix &amp; MCQ/Decision Answer Keys
+              </h2>
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left">
+                  <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
+                    <tr>
+                      <th className="p-2">Deliverable</th>
+                      {PHASE4_RACI_ROLES.map((r) => <th key={r} className="p-2">{r}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {PHASE4_RACI_DELIVERABLES.map((d) => (
+                      <tr key={d}>
+                        <td className="p-2 font-semibold">{d}</td>
+                        {PHASE4_RACI_ROLES.map((r) => (
+                          <td key={r} className="p-2 font-mono font-bold text-[#064E3B]">{EXAMPLE_PHASE4_RACI[d]?.[r] ?? '-'}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {PHASE4_MCQS.map((m) => (
+                  <div key={m.id} className="border border-slate-200 rounded-xl p-3 space-y-1">
+                    <p className="font-bold text-[#064E3B]">{m.title} · Correct: {m.correct} ({m.points} pts)</p>
+                    <p className="text-slate-700">{m.options[m.correct]}</p>
+                    <p className="text-slate-500">{m.correctFeedback}</p>
+                  </div>
+                ))}
+                {PHASE4_DECISIONS.map((d) => (
+                  <div key={d.id} className="border border-slate-200 rounded-xl p-3 space-y-1 bg-amber-50/40">
+                    <p className="font-bold text-[#0F766E]">{d.title} · Correct: {d.correct} ({d.points} pts)</p>
+                    <p className="text-slate-700">{d.options[d.correct]}</p>
+                    <p className="text-slate-500">{d.feedback}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : activeTab === 'northstar_p3' ? (
+          <div className="space-y-6">
+            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-[#064E3B] flex items-center gap-2">
+                    <Compass className="w-4 h-4 text-[#0F766E]" />
+                    Phase 3 — AI Feasibility &amp; Solution Discovery Controls
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Unlock Phase 3 independently, preview Scenes 01–08, or reset Phase 3 without affecting Phases 1–2.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      useSimulationStore.getState().selectProject('northstar');
+                      useSimulationStore.getState().enterOffice();
+                      p3.unlockPhase3();
+                      p3.enterPhase3();
+                      onExit();
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[#064E3B] text-white text-xs font-bold cursor-pointer"
+                  >
+                    {p3.phase3Active ? 'Phase 3 Active (Open 3D)' : 'Unlock & Launch Phase 3'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => (p3.phase3Locked ? p3.unlockPhase3() : p3.lockPhase3())}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer border ${
+                      p3.phase3Locked
+                        ? 'bg-[#FFD43B] border-[#FFD43B] text-[#17211C]'
+                        : 'bg-emerald-50 border-emerald-300 text-[#064E3B]'
+                    }`}
+                  >
+                    {p3.phase3Locked ? 'Unlock Phase 3 for Learners' : 'Phase 3 Unlocked (Click to Lock)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={p3.togglePhase3Pause}
+                    className="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-xs font-bold cursor-pointer"
+                  >
+                    {p3.phase3Paused ? 'Resume Phase 3' : 'Pause Phase 3'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={p3.resetPhase3}
+                    className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Reset Phase 3
+                  </button>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 text-xs font-semibold">
+                    <Lock className="w-3.5 h-3.5" />
+                    Phase 4 Locked
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {PHASE3_SCENES.map((sc) => (
+                  <button
+                    key={sc.scene}
+                    type="button"
+                    onClick={() => {
+                      useSimulationStore.getState().selectProject('northstar');
+                      useSimulationStore.getState().enterOffice();
+                      p3.unlockPhase3();
+                      p3.enterPhase3();
+                      p3.unlockScene(sc.scene);
+                      p3.openDrawer(sc.drawer);
+                      onExit();
+                    }}
+                    className={`text-left p-2.5 rounded-xl border text-xs cursor-pointer ${
+                      p3.scene === sc.scene
+                        ? 'bg-[#064E3B] border-[#064E3B] text-white'
+                        : 'bg-slate-50 border-slate-200 hover:border-[#0F766E]'
+                    }`}
+                  >
+                    <p className="font-mono text-[10px] font-bold opacity-80">{sc.code}</p>
+                    <p className="font-bold mt-0.5 leading-tight">{sc.title}</p>
+                    <p className="text-[10px] opacity-75 mt-0.5">{sc.subtitle}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-[#064E3B]">
+                  Phase 3 Learner Scorecard ({p3Totals.total} / 100 · {p3Totals.band})
+                </h2>
+                <span className="text-xs text-slate-500">
+                  Report Status: <strong>{p3.report.approvalStatus}</strong>
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <span>MCQs</span>
+                  <p className="text-lg font-bold">{p3Totals.mcqPoints} / 25</p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <span>Opportunity Matrix</span>
+                  <p className="text-lg font-bold">{p3Totals.matrixPoints} / 30</p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <span>Decisions</span>
+                  <p className="text-lg font-bold">{p3Totals.decisionPoints} / 15</p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <span>Feasibility Report</span>
+                  <p className="text-lg font-bold">{p3Totals.reportPoints} / 30</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3">
+              <h2 className="text-sm font-bold text-[#064E3B]">
+                Phase 3 MCQ &amp; Managerial Decision Answer Keys
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                {PHASE3_MCQS.map((m) => (
+                  <div key={m.id} className="border border-slate-200 rounded-xl p-3 space-y-1">
+                    <p className="font-bold text-[#064E3B]">
+                      {m.title} · Correct: {m.correct} ({m.points} pts)
+                    </p>
+                    <p className="text-slate-700">{m.options[m.correct]}</p>
+                    <p className="text-slate-500">{m.correctFeedback}</p>
+                  </div>
+                ))}
+                {PHASE3_DECISIONS.map((d) => (
+                  <div key={d.id} className="border border-slate-200 rounded-xl p-3 space-y-1 bg-amber-50/40">
+                    <p className="font-bold text-[#0F766E]">
+                      {d.title} · Correct: {d.correct} ({d.points} pts)
+                    </p>
+                    <p className="text-slate-700">{d.options[d.correct]}</p>
+                    <p className="text-slate-500">{d.feedback}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-2 text-xs">
+              <h2 className="text-sm font-bold text-[#064E3B]">
+                Example Solution: AI Feasibility &amp; Recommendation Report
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 bg-slate-50 border border-slate-200 rounded-xl p-4">
+                <p><strong>Recommended Technology:</strong> {SAMPLE_FEASIBILITY_REPORT.recommendedTechnology}</p>
+                <p><strong>Architecture:</strong> {SAMPLE_FEASIBILITY_REPORT.conceptualArchitecture}</p>
+                <p><strong>Model Rationale:</strong> {SAMPLE_FEASIBILITY_REPORT.modelSelectionRationale}</p>
+                <p><strong>Human-in-the-Loop:</strong> {SAMPLE_FEASIBILITY_REPORT.humanInTheLoop}</p>
+                <p><strong>Risks &amp; Mitigation:</strong> {SAMPLE_FEASIBILITY_REPORT.risksAndMitigation}</p>
+                <p><strong>Pilot Scope:</strong> {SAMPLE_FEASIBILITY_REPORT.recommendedPilotScope}</p>
+              </div>
+            </div>
+          </div>
+        ) : activeTab === 'northstar_p2' ? (
+          <div className="space-y-6">
+            {/* Phase 2 Controls & Scene Walkthrough */}
+            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-[#064E3B] flex items-center gap-2">
+                    <Compass className="w-4 h-4 text-[#0F766E]" />
+                    Phase 2 — Project Initiation Walkthrough &amp; Controls
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Instructor previews do not alter graded learner answers.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      useSimulationStore.getState().selectProject('northstar');
+                      useSimulationStore.getState().enterOffice();
+                      p1.unlockPhase2();
+                      p2.enterPhase2();
+                      onExit();
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[#064E3B] text-white text-xs font-bold cursor-pointer"
+                  >
+                    {p2.phase2Active ? 'Phase 2 Active (Open 3D)' : 'Unlock & Launch Phase 2'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (p1.phase2Locked) {
+                        p1.unlockPhase2();
+                      } else {
+                        p1.lockPhase2();
+                        p2.exitToPhase1();
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer border ${
+                      p1.phase2Locked
+                        ? 'bg-[#FFD43B] border-[#FFD43B] text-[#17211C]'
+                        : 'bg-emerald-50 border-emerald-300 text-[#064E3B]'
+                    }`}
+                  >
+                    {p1.phase2Locked ? 'Unlock Phase 2 for Learners' : 'Phase 2 Unlocked (Click to Lock)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={p2.togglePhase2Pause}
+                    className="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-xs font-bold cursor-pointer"
+                  >
+                    {p2.phase2Paused ? 'Resume Phase 2' : 'Pause Phase 2'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={p2.resetPhase2}
+                    className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Reset Phase 2
+                  </button>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 text-xs font-semibold">
+                    <Lock className="w-3.5 h-3.5" />
+                    Phase 3 Locked
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                {PHASE2_SCENES.map((sc) => (
+                  <button
+                    key={sc.scene}
+                    type="button"
+                    onClick={() => {
+                      useSimulationStore.getState().selectProject('northstar');
+                      useSimulationStore.getState().enterOffice();
+                      p2.enterPhase2();
+                      p2.unlockScene(sc.scene);
+                      p2.openDrawer(sc.drawer);
+                      onExit();
+                    }}
+                    className={`text-left p-2.5 rounded-xl border text-xs cursor-pointer ${
+                      p2.scene === sc.scene
+                        ? 'bg-[#064E3B] border-[#064E3B] text-white'
+                        : 'bg-slate-50 border-slate-200 hover:border-[#0F766E]'
+                    }`}
+                  >
+                    <p className="font-mono text-[10px] font-bold opacity-80">{sc.code}</p>
+                    <p className="font-bold mt-0.5 leading-tight">{sc.title}</p>
+                    <p className="text-[10px] opacity-75 mt-0.5">{sc.subtitle}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Live Learner Score Breakdown */}
+            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-[#064E3B]">
+                  Phase 2 Learner Scorecard ({p2Totals.total} / 100 · {p2Totals.band})
+                </h2>
+                <span className="text-xs text-slate-500">
+                  Charter Status: <strong>{p2.charter.approvalStatus}</strong> · Stakeholders: {p2Totals.interviewedStakeholders}/6
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <span>MCQs</span>
+                  <p className="text-lg font-bold">{p2Totals.mcqPoints} / 25</p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <span>Stakeholders</span>
+                  <p className="text-lg font-bold">{p2Totals.investigationPoints} / 20</p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <span>Decisions</span>
+                  <p className="text-lg font-bold">{p2Totals.decisionPoints} / 15</p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <span>Project Charter</span>
+                  <p className="text-lg font-bold">{p2Totals.charterPoints} / 40</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Stakeholder Interview Demo */}
+            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3">
+              <h2 className="text-sm font-bold text-[#064E3B]">
+                Stakeholder Interview Demo (6 Perspectives)
+              </h2>
+              <div className="flex flex-wrap gap-1.5">
+                {PHASE2_STAKEHOLDERS.map((st, idx) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setDemoStakeholderIdx(idx)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                      demoStakeholderIdx === idx
+                        ? 'bg-[#064E3B] text-white'
+                        : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {st.name}
+                  </button>
+                ))}
+              </div>
+              {(() => {
+                const st = PHASE2_STAKEHOLDERS[demoStakeholderIdx] ?? PHASE2_STAKEHOLDERS[0];
+                return (
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs space-y-2">
+                    <p className="font-bold text-[#064E3B]">
+                      {st.name} ({st.role}) — {st.perspective}
+                    </p>
+                    {st.questions.map((q) => (
+                      <div key={q.id} className="bg-white rounded-lg p-2.5 border border-slate-200">
+                        <p className="font-semibold text-slate-900">Q: {q.question}</p>
+                        <p className="text-slate-600 mt-0.5">A: {q.answer}</p>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+            </div>
+
+            {/* MCQs & Decisions Answer Keys */}
+            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3">
+              <h2 className="text-sm font-bold text-[#064E3B]">
+                Phase 2 MCQ &amp; Managerial Decision Answer Keys
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                {PHASE2_MCQS.map((m) => (
+                  <div key={m.id} className="border border-slate-200 rounded-xl p-3 space-y-1">
+                    <p className="font-bold text-[#064E3B]">
+                      {m.title} · Correct: {m.correct} ({m.points} pts)
+                    </p>
+                    <p className="text-slate-700">{m.options[m.correct]}</p>
+                    <p className="text-slate-500">{m.correctFeedback}</p>
+                  </div>
+                ))}
+                {PHASE2_DECISIONS.map((d) => (
+                  <div key={d.id} className="border border-slate-200 rounded-xl p-3 space-y-1 bg-amber-50/40">
+                    <p className="font-bold text-[#0F766E]">
+                      {d.title} · Correct: {d.correct} ({d.points} pts)
+                    </p>
+                    <p className="text-slate-700">{d.options[d.correct]}</p>
+                    <p className="text-slate-500">{d.feedback}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Sample Approved Project Charter */}
+            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-2 text-xs">
+              <h2 className="text-sm font-bold text-[#064E3B]">
+                Sample Approved Project Charter (Facilitator Reference)
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 bg-slate-50 border border-slate-200 rounded-xl p-4">
+                <p className="md:col-span-2"><strong>Project Name:</strong> {SAMPLE_APPROVED_CHARTER.projectName}</p>
+                <p><strong>Justification:</strong> {SAMPLE_APPROVED_CHARTER.businessJustification}</p>
+                <p><strong>Problem Statement:</strong> {SAMPLE_APPROVED_CHARTER.problemStatement}</p>
+                <p><strong>Objectives:</strong> {SAMPLE_APPROVED_CHARTER.objectives}</p>
+                <p><strong>Success Metrics:</strong> {SAMPLE_APPROVED_CHARTER.successMetrics}</p>
+                <p><strong>In-Scope:</strong> {SAMPLE_APPROVED_CHARTER.inScope}</p>
+                <p><strong>Out-of-Scope:</strong> {SAMPLE_APPROVED_CHARTER.outOfScope}</p>
+                <p><strong>Requirements:</strong> {SAMPLE_APPROVED_CHARTER.highLevelRequirements}</p>
+                <p><strong>Risks:</strong> {SAMPLE_APPROVED_CHARTER.highLevelRisks}</p>
+                <p><strong>Assumptions &amp; Constraints:</strong> {SAMPLE_APPROVED_CHARTER.assumptionsConstraints}</p>
+                <p><strong>Milestones:</strong> {SAMPLE_APPROVED_CHARTER.timelineMilestones}</p>
+              </div>
+            </div>
+          </div>
+        ) : activeTab === 'northstar_p1' ? (
           <div className="space-y-6">
             {/* 1. Scene 01-07 Preview & Jump */}
             <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3">

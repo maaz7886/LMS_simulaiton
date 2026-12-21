@@ -22,6 +22,13 @@ import {
   NORTHSTAR_PHASE_META,
 } from '../dialogue/northstarMissions';
 import { useNorthstarPhase1Store } from './useNorthstarPhase1Store';
+import { useNorthstarPhase2Store } from './useNorthstarPhase2Store';
+import { useNorthstarPhase3Store } from './useNorthstarPhase3Store';
+import { useNorthstarPhase4Store } from './useNorthstarPhase4Store';
+import { useNorthstarPhase5Store } from './useNorthstarPhase5Store';
+import { useNorthstarPhase6Store } from './useNorthstarPhase6Store';
+import { useNorthstarPhase7Store } from './useNorthstarPhase7Store';
+import { useNorthstarPhase8Store } from './useNorthstarPhase8Store';
 import { playerPositionRef } from './playerPositionRef';
 import {
   getOrCreateLearnerId,
@@ -403,6 +410,120 @@ export const useSimulationStore = create<SimulationState>()(
 
         if (dist < 0.75) {
           if (get().activeProject === 'northstar') {
+            const p8 = useNorthstarPhase8Store.getState();
+            if (p8.phase8Active) {
+              if (charId === 'ravi') p8.openDrawer(p8.scene >= 9 ? 'final_completion' : 'final_review');
+              else if (charId === 'arjun') p8.openDrawer('commercial_review');
+              else if (charId === 'priya') p8.openDrawer('op_handover');
+              else p8.openDrawer('exec_presentation');
+              set({ activeZone: charDef.zoneId, pendingInteractionChar: null });
+              return;
+            }
+            const p7 = useNorthstarPhase7Store.getState();
+            if (p7.phase7Active) {
+              if (charId === 'arjun') p7.openDrawer(p7.scene >= 5 ? 'unit_economics' : 'perf_review');
+              else if (charId === 'karan') p7.openDrawer('observability_logs');
+              else if (charId === 'ravi') p7.openDrawer('stakeholder_review');
+              else p7.openDrawer('backlog_rice');
+              set({ activeZone: charDef.zoneId, pendingInteractionChar: null });
+              return;
+            }
+            const p6 = useNorthstarPhase6Store.getState();
+            if (p6.phase6Active) {
+              if (charId === 'ravi') p6.openDrawer('deploy_kickoff');
+              else if (charId === 'karan') p6.openDrawer('deploy_strategy');
+              else if (charId === 'neha') p6.openDrawer('readiness_review');
+              else if (charId === 'priya') p6.openDrawer('change_mgmt');
+              else if (charId === 'rahul') p6.openDrawer('incident_response');
+              else p6.openDrawer('pilot_planner');
+              set({ activeZone: charDef.zoneId, pendingInteractionChar: null });
+              return;
+            }
+            const p5 = useNorthstarPhase5Store.getState();
+            if (p5.phase5Active) {
+              if (charId === 'ravi') {
+                p5.openDrawer(p5.scene === 10 ? 'uat_demo' : p5.scene === 9 ? 'mid_project_challenge' : 'exec_kickoff');
+              } else if (charId === 'karan') {
+                p5.openDrawer(p5.scene === 2 ? 'n8n_env' : p5.scene === 3 ? 'intake_build' : p5.scene === 4 ? 'llm_structured' : p5.scene === 5 ? 'business_systems' : 'conditional_branching');
+              } else if (charId === 'priya') {
+                p5.openDrawer('hitl_governance');
+              } else if (charId === 'riya') {
+                p5.openDrawer('mid_project_challenge');
+              }
+              set({ activeZone: charDef.zoneId, pendingInteractionChar: null });
+              return;
+            }
+            const p4 = useNorthstarPhase4Store.getState();
+            if (p4.phase4Active) {
+              if (charId === 'ravi') {
+                p4.openDrawer(p4.scene === 9 ? 'phase4_complete' : p4.planSubmitted ? 'execution_approval' : 'ravi_execution_handoff');
+              } else if (charId === 'priya') {
+                p4.openDrawer('to_be_process_map');
+              } else if (charId === 'karan') {
+                p4.openDrawer(p4.scene === 5 ? 'sop_instructions' : 'workflow_builder');
+              } else if (charId === 'neha') {
+                p4.openDrawer('autonomy_matrix');
+              }
+              set({ activeZone: charDef.zoneId, pendingInteractionChar: null });
+              return;
+            }
+            const p3 = useNorthstarPhase3Store.getState();
+            if (p3.phase3Active) {
+              if (charId === 'ravi') {
+                p3.openDrawer(
+                  p3.scene === 8
+                    ? 'phase3_complete'
+                    : p3.reportSubmitted
+                      ? 'ravi_ankit_presentation'
+                      : 'ravi_charter_handoff'
+                );
+              } else if (charId === 'karan') {
+                p3.openDrawer(
+                  p3.scene <= 2
+                    ? 'ankit_concepts'
+                    : p3.scene === 4
+                      ? 'model_economics'
+                      : p3.scene === 5
+                        ? 'architecture_choice'
+                        : 'ankit_concepts'
+                );
+              } else if (charId === 'riya') {
+                p3.openDrawer('model_economics');
+              } else if (charId === 'priya') {
+                p3.openDrawer('opportunity_matrix');
+              } else if (charId === 'neha') {
+                p3.openDrawer('feasibility_prioritization');
+              }
+              set({ activeZone: charDef.zoneId, pendingInteractionChar: null });
+              return;
+            }
+            const p2 = useNorthstarPhase2Store.getState();
+            if (p2.phase2Active) {
+              if (charId === 'ravi') {
+                p2.openDrawer(
+                  p2.scene === 7
+                    ? 'phase2_complete'
+                    : p2.charterSubmitted
+                      ? 'ravi_approval'
+                      : p2.scene === 2
+                        ? 'ravi_initiation'
+                        : 'stakeholder_interview',
+                  'ravi'
+                );
+              } else if (charId === 'ceo') {
+                p2.openDrawer('stakeholder_interview', 'northstar_rep');
+              } else if (charId === 'riya') {
+                p2.openDrawer('stakeholder_interview', 'vikram');
+              } else if (charId === 'priya') {
+                p2.openDrawer('stakeholder_interview', 'meera');
+              } else if (charId === 'karan') {
+                p2.openDrawer('stakeholder_interview', 'tech_lead');
+              } else if (charId === 'neha') {
+                p2.openDrawer('stakeholder_interview', 'compliance');
+              }
+              set({ activeZone: charDef.zoneId, pendingInteractionChar: null });
+              return;
+            }
             const p1 = useNorthstarPhase1Store.getState();
             if (charId === 'ravi') {
               if (!p1.assignmentAccepted) p1.acceptAssignment();
@@ -440,6 +561,130 @@ export const useSimulationStore = create<SimulationState>()(
         const pending = get().pendingInteractionChar;
         if (pending) {
           if (get().activeProject === 'northstar') {
+            const p8 = useNorthstarPhase8Store.getState();
+            if (p8.phase8Active) {
+              if (pending === 'ravi') p8.openDrawer(p8.scene >= 9 ? 'final_completion' : 'final_review');
+              else if (pending === 'arjun') p8.openDrawer('commercial_review');
+              else if (pending === 'priya') p8.openDrawer('op_handover');
+              else p8.openDrawer('exec_presentation');
+              set({ playerPos: finalPos, playerPath: [], playerFacing: facing, pendingInteractionChar: null });
+              return;
+            }
+            const p7 = useNorthstarPhase7Store.getState();
+            if (p7.phase7Active) {
+              if (pending === 'arjun') p7.openDrawer(p7.scene >= 5 ? 'unit_economics' : 'perf_review');
+              else if (pending === 'karan') p7.openDrawer('observability_logs');
+              else if (pending === 'ravi') p7.openDrawer('stakeholder_review');
+              else p7.openDrawer('backlog_rice');
+              set({ playerPos: finalPos, playerPath: [], playerFacing: facing, pendingInteractionChar: null });
+              return;
+            }
+            const p6 = useNorthstarPhase6Store.getState();
+            if (p6.phase6Active) {
+              if (pending === 'ravi') p6.openDrawer('deploy_kickoff');
+              else if (pending === 'karan') p6.openDrawer('deploy_strategy');
+              else if (pending === 'neha') p6.openDrawer('readiness_review');
+              else if (pending === 'priya') p6.openDrawer('change_mgmt');
+              else if (pending === 'rahul') p6.openDrawer('incident_response');
+              else p6.openDrawer('pilot_planner');
+              set({ playerPos: finalPos, playerPath: [], playerFacing: facing, pendingInteractionChar: null });
+              return;
+            }
+            const p5 = useNorthstarPhase5Store.getState();
+            if (p5.phase5Active) {
+              if (pending === 'ravi') {
+                p5.openDrawer(p5.scene === 10 ? 'uat_demo' : p5.scene === 9 ? 'mid_project_challenge' : 'exec_kickoff');
+              } else if (pending === 'karan') {
+                p5.openDrawer(p5.scene === 2 ? 'n8n_env' : p5.scene === 3 ? 'intake_build' : p5.scene === 4 ? 'llm_structured' : p5.scene === 5 ? 'business_systems' : 'conditional_branching');
+              } else if (pending === 'priya') {
+                p5.openDrawer('hitl_governance');
+              } else if (pending === 'riya') {
+                p5.openDrawer('mid_project_challenge');
+              }
+              set({ playerPos: finalPos, playerPath: [], playerFacing: facing, pendingInteractionChar: null });
+              return;
+            }
+            const p4 = useNorthstarPhase4Store.getState();
+            if (p4.phase4Active) {
+              if (pending === 'ravi') {
+                p4.openDrawer(p4.scene === 9 ? 'phase4_complete' : p4.planSubmitted ? 'execution_approval' : 'ravi_execution_handoff');
+              } else if (pending === 'priya') {
+                p4.openDrawer('to_be_process_map');
+              } else if (pending === 'karan') {
+                p4.openDrawer(p4.scene === 5 ? 'sop_instructions' : 'workflow_builder');
+              } else if (pending === 'neha') {
+                p4.openDrawer('autonomy_matrix');
+              }
+              set({ playerPos: finalPos, playerPath: [], playerFacing: facing, pendingInteractionChar: null });
+              return;
+            }
+            const p3 = useNorthstarPhase3Store.getState();
+            if (p3.phase3Active) {
+              if (pending === 'ravi') {
+                p3.openDrawer(
+                  p3.scene === 8
+                    ? 'phase3_complete'
+                    : p3.reportSubmitted
+                      ? 'ravi_ankit_presentation'
+                      : 'ravi_charter_handoff'
+                );
+              } else if (pending === 'karan') {
+                p3.openDrawer(
+                  p3.scene <= 2
+                    ? 'ankit_concepts'
+                    : p3.scene === 4
+                      ? 'model_economics'
+                      : p3.scene === 5
+                        ? 'architecture_choice'
+                        : 'ankit_concepts'
+                );
+              } else if (pending === 'riya') {
+                p3.openDrawer('model_economics');
+              } else if (pending === 'priya') {
+                p3.openDrawer('opportunity_matrix');
+              } else if (pending === 'neha') {
+                p3.openDrawer('feasibility_prioritization');
+              }
+              set({
+                playerPos: finalPos,
+                playerPath: [],
+                playerFacing: facing,
+                pendingInteractionChar: null,
+              });
+              return;
+            }
+            const p2 = useNorthstarPhase2Store.getState();
+            if (p2.phase2Active) {
+              if (pending === 'ravi') {
+                p2.openDrawer(
+                  p2.scene === 7
+                    ? 'phase2_complete'
+                    : p2.charterSubmitted
+                      ? 'ravi_approval'
+                      : p2.scene === 2
+                        ? 'ravi_initiation'
+                        : 'stakeholder_interview',
+                  'ravi'
+                );
+              } else if (pending === 'ceo') {
+                p2.openDrawer('stakeholder_interview', 'northstar_rep');
+              } else if (pending === 'riya') {
+                p2.openDrawer('stakeholder_interview', 'vikram');
+              } else if (pending === 'priya') {
+                p2.openDrawer('stakeholder_interview', 'meera');
+              } else if (pending === 'karan') {
+                p2.openDrawer('stakeholder_interview', 'tech_lead');
+              } else if (pending === 'neha') {
+                p2.openDrawer('stakeholder_interview', 'compliance');
+              }
+              set({
+                playerPos: finalPos,
+                playerPath: [],
+                playerFacing: facing,
+                pendingInteractionChar: null,
+              });
+              return;
+            }
             const p1 = useNorthstarPhase1Store.getState();
             if (pending === 'ravi') {
               if (!p1.assignmentAccepted) p1.acceptAssignment();

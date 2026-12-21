@@ -38,6 +38,20 @@ import {
 } from '../dialogue/wisprMissions';
 import { NORTHSTAR_SAMPLE_COMPLAINTS } from '../dialogue/northstarMissions';
 import { useNorthstarPhase1Store } from '../store/useNorthstarPhase1Store';
+import { useNorthstarPhase2Store } from '../store/useNorthstarPhase2Store';
+import { useNorthstarPhase3Store } from '../store/useNorthstarPhase3Store';
+import { useNorthstarPhase4Store } from '../store/useNorthstarPhase4Store';
+import { useNorthstarPhase5Store } from '../store/useNorthstarPhase5Store';
+import { useNorthstarPhase6Store, computePhase6Totals } from '../store/useNorthstarPhase6Store';
+import { useNorthstarPhase7Store, computePhase7Totals } from '../store/useNorthstarPhase7Store';
+import { useNorthstarPhase8Store, computePhase8Totals } from '../store/useNorthstarPhase8Store';
+import { PHASE6_MCQS, PHASE6_DECISIONS } from '../data/northstarPhase6Data';
+import { PHASE7_MCQS } from '../data/northstarPhase7Data';
+import { PHASE1_DECISIONS, PHASE1_MCQS } from '../data/northstarPhase1Data';
+import { PHASE2_DECISIONS, PHASE2_MCQS, PHASE2_STAKEHOLDERS } from '../data/northstarPhase2Data';
+import { PHASE3_DECISIONS, PHASE3_MCQS } from '../data/northstarPhase3Data';
+import { PHASE4_DECISIONS, PHASE4_MCQS } from '../data/northstarPhase4Data';
+import { PHASE5_DECISIONS, PHASE5_MCQS } from '../data/northstarPhase5Data';
 import { CHARACTERS } from '../company-data/officeLayout';
 import { NORTHSTAR_CHARACTERS } from '../company-data/northstarLayout';
 import { officeAudio } from '../audio/officeAudio';
@@ -270,13 +284,413 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
   }, [cohortState.activeMcq?.id]);
 
   const isNorthstar = activeProject === 'northstar';
-  const p1Scene = useNorthstarPhase1Store((s) => s.scene);
-  const p1AssignmentAccepted = useNorthstarPhase1Store((s) => s.assignmentAccepted);
-  const p1ActiveDrawer = useNorthstarPhase1Store((s) => s.activeDrawer);
+  const p1Full = useNorthstarPhase1Store();
+  const p2Full = useNorthstarPhase2Store();
+  const p3Full = useNorthstarPhase3Store();
+  const p4Full = useNorthstarPhase4Store();
+  const p5Full = useNorthstarPhase5Store();
+  const p6Full = useNorthstarPhase6Store();
+  const p7Full = useNorthstarPhase7Store();
+  const p8Full = useNorthstarPhase8Store();
+  const p1Scene = p1Full.scene;
+  const p1AssignmentAccepted = p1Full.assignmentAccepted;
+  const p1ActiveDrawer = p1Full.activeDrawer;
+  const p2Active = p2Full.phase2Active;
+  const p2Scene = p2Full.scene;
+  const p2ActiveDrawer = p2Full.activeDrawer;
+  const p3Active = p3Full.phase3Active;
+  const p3Scene = p3Full.scene;
+  const p3ActiveDrawer = p3Full.activeDrawer;
+  const p4Active = p4Full.phase4Active;
+  const p4Scene = p4Full.scene;
+  const p4ActiveDrawer = p4Full.activeDrawer;
+  const p5Active = p5Full.phase5Active;
+  const p5Scene = p5Full.scene;
+  const p5ActiveDrawer = p5Full.activeDrawer;
+  const p6Active = p6Full.phase6Active;
+  const p6Scene = p6Full.scene;
+  const p7Active = p7Full.phase7Active;
+  const p7Scene = p7Full.scene;
+  const p8Active = p8Full.phase8Active;
+  const p8Scene = p8Full.scene;
+
+  const northstarDecisions = [
+    ...PHASE1_MCQS.filter((m) => Boolean(p1Full.mcqAnswers[m.id]?.latestAttempt)).map((m) => {
+      const a = p1Full.mcqAnswers[m.id];
+      return {
+        id: `p1_${m.id}`,
+        phase: 'Phase 1',
+        certification: m.competencyLabel.split(' · ')[0] || 'AI-Native Project Management',
+        type: 'decision' as const,
+        choiceLabel: `${m.title}: Option ${a.latestAttempt}`,
+        impactSummary: a.isCorrectLatest
+          ? `Aligned (+${a.isCorrectFirstTry ? m.points : Math.max(3, m.points - 1)} pts)`
+          : 'Needs revision',
+        timestamp: 'Phase 1',
+      };
+    }),
+    ...(p1Full.processMapSubmitted
+      ? [
+          {
+            id: 'p1_map',
+            phase: 'Phase 1',
+            certification: 'AI-Native Project Management',
+            type: 'decision' as const,
+            choiceLabel: '4×4 As-Is Process Map Submitted',
+            impactSummary: `Score: ${p1Full.processMapScore}/40 pts${p1Full.skippedShadowingPenaltyApplied ? ' (-5d / -10% Trust skip penalty)' : ''}`,
+            timestamp: 'Scene 05',
+          },
+        ]
+      : []),
+    ...PHASE1_DECISIONS.filter((d) => Boolean(p1Full.decisionAnswers[d.id]?.latestAttempt)).map((d) => {
+      const a = p1Full.decisionAnswers[d.id];
+      return {
+        id: `p1_${d.id}`,
+        phase: 'Phase 1',
+        certification: 'AI-Native Product Management',
+        type: 'decision' as const,
+        choiceLabel: `${d.title}: Option ${a.latestAttempt}`,
+        impactSummary: `${a.isCorrectLatest ? `Aligned (+${d.points} pts)` : 'Review rationale'}${a.justification ? ` · "${a.justification}"` : ''}`,
+        timestamp: 'Scene 06',
+      };
+    }),
+    ...PHASE2_MCQS.filter((m) => Boolean(p2Full.mcqAnswers[m.id]?.latestAttempt)).map((m) => {
+      const a = p2Full.mcqAnswers[m.id];
+      return {
+        id: `p2_${m.id}`,
+        phase: 'Phase 2',
+        certification: m.competencyLabel.split(' · ')[0] || 'AI-Native Project Management',
+        type: 'decision' as const,
+        choiceLabel: `${m.title}: Option ${a.latestAttempt}`,
+        impactSummary: a.isCorrectLatest
+          ? `Aligned (+${a.isCorrectFirstTry ? m.points : Math.max(3, m.points - 1)} pts)`
+          : 'Needs revision',
+        timestamp: 'Phase 2',
+      };
+    }),
+    ...PHASE2_DECISIONS.filter((d) => Boolean(p2Full.decisionAnswers[d.id]?.latestAttempt)).map((d) => {
+      const a = p2Full.decisionAnswers[d.id];
+      return {
+        id: `p2_${d.id}`,
+        phase: 'Phase 2',
+        certification: 'AI-Native Project Management',
+        type: 'decision' as const,
+        choiceLabel: `${d.title}: Option ${a.latestAttempt}`,
+        impactSummary: a.isCorrectLatest ? `Aligned (+${d.points} pts)` : 'Review rationale',
+        timestamp: `Scene 0${d.scene}`,
+      };
+    }),
+    ...(p2Full.charterSubmitted && p2Full.charterRubric
+      ? [
+          {
+            id: 'p2_charter',
+            phase: 'Phase 2',
+            certification: 'AI-Native Project Management',
+            type: 'decision' as const,
+            choiceLabel: `Project Charter: ${p2Full.charter.approvalStatus}`,
+            impactSummary: `Rubric Score: ${p2Full.charterRubric.total}/40 pts`,
+            timestamp: 'Scene 07',
+          },
+        ]
+      : []),
+    ...PHASE3_MCQS.filter((m) => Boolean(p3Full.mcqAnswers[m.id]?.latestAttempt)).map((m) => {
+      const a = p3Full.mcqAnswers[m.id];
+      return {
+        id: `p3_${m.id}`,
+        phase: 'Phase 3',
+        certification: m.competencyLabel.split(' · ')[0] || 'AI Fundamentals',
+        type: 'decision' as const,
+        choiceLabel: `${m.title}: Option ${a.latestAttempt}`,
+        impactSummary: a.isCorrectLatest
+          ? `Aligned (+${a.isCorrectFirstTry ? m.points : Math.max(3, m.points - 1)} pts)`
+          : 'Needs revision',
+        timestamp: `Scene 0${m.scene}`,
+      };
+    }),
+    ...PHASE3_DECISIONS.filter((d) => Boolean(p3Full.decisionAnswers[d.id]?.latestAttempt)).map((d) => {
+      const a = p3Full.decisionAnswers[d.id];
+      return {
+        id: `p3_${d.id}`,
+        phase: 'Phase 3',
+        certification: 'AI-Native Project Management',
+        type: 'decision' as const,
+        choiceLabel: `${d.title}: Option ${a.latestAttempt}`,
+        impactSummary: a.isCorrectLatest ? `Aligned (+${d.points} pts)` : 'Review rationale',
+        timestamp: `Scene 0${d.scene}`,
+      };
+    }),
+    ...(p3Full.reportSubmitted && p3Full.reportRubric
+      ? [
+          {
+            id: 'p3_report',
+            phase: 'Phase 3',
+            certification: 'AI-Native Product Management',
+            type: 'decision' as const,
+            choiceLabel: `Feasibility Report: ${p3Full.report.approvalStatus}`,
+            impactSummary: `Rubric Score: ${p3Full.reportRubric.total}/30 pts`,
+            timestamp: 'Scene 08',
+          },
+        ]
+      : []),
+    ...PHASE4_MCQS.filter((m) => Boolean(p4Full.mcqAnswers[m.id]?.latestAttempt)).map((m) => {
+      const a = p4Full.mcqAnswers[m.id];
+      return {
+        id: `p4_${m.id}`,
+        phase: 'Phase 4',
+        certification: m.competencyLabel.split(' · ')[0] || 'AI-Native Project Management',
+        type: 'decision' as const,
+        choiceLabel: `${m.title}: Option ${a.latestAttempt}`,
+        impactSummary: a.isCorrectLatest
+          ? `Aligned (+${a.isCorrectFirstTry ? m.points : Math.max(3, m.points - 1)} pts)`
+          : 'Needs revision',
+        timestamp: `Scene 0${m.scene}`,
+      };
+    }),
+    ...PHASE4_DECISIONS.filter((d) => Boolean(p4Full.decisionAnswers[d.id]?.latestAttempt)).map((d) => {
+      const a = p4Full.decisionAnswers[d.id];
+      return {
+        id: `p4_${d.id}`,
+        phase: 'Phase 4',
+        certification: 'AI-Native Project Management',
+        type: 'decision' as const,
+        choiceLabel: `${d.title}: Option ${a.latestAttempt}`,
+        impactSummary: a.isCorrectLatest ? `Aligned (+${d.points} pts)` : 'Review rationale',
+        timestamp: `Scene 0${d.scene}`,
+      };
+    }),
+    ...(p4Full.planSubmitted && p4Full.planRubric
+      ? [
+          {
+            id: 'p4_plan',
+            phase: 'Phase 4',
+            certification: 'AI-Native Project Management',
+            type: 'decision' as const,
+            choiceLabel: `Execution Plan: ${p4Full.executionPlan.approvalStatus}`,
+            impactSummary: `Rubric Score: ${p4Full.planRubric.total}/20 pts`,
+            timestamp: 'Scene 09',
+          },
+        ]
+      : []),
+    ...PHASE5_MCQS.filter((m) => Boolean(p5Full.mcqAnswers[m.id]?.latestAttempt)).map((m) => {
+      const a = p5Full.mcqAnswers[m.id];
+      return {
+        id: `p5_${m.id}`,
+        phase: 'Phase 5',
+        certification: m.competencyLabel.split(' · ')[0] || 'AI Agents & Orchestration',
+        type: 'decision' as const,
+        choiceLabel: `${m.title}: Option ${a.latestAttempt}`,
+        impactSummary: a.isCorrectLatest ? `Aligned (+${a.isCorrectFirstTry ? m.points : Math.max(3, m.points - 1)} pts)` : 'Needs revision',
+        timestamp: `Scene 0${m.scene}`,
+      };
+    }),
+    ...PHASE5_DECISIONS.filter((d) => Boolean(p5Full.decisionAnswers[d.id]?.latestAttempt)).map((d) => {
+      const a = p5Full.decisionAnswers[d.id];
+      return {
+        id: `p5_${d.id}`,
+        phase: 'Phase 5',
+        certification: 'AI-Native Project Management',
+        type: 'decision' as const,
+        choiceLabel: `${d.title}: Option ${a.latestAttempt}`,
+        impactSummary: a.isCorrectLatest ? `Aligned (+${d.points} pts)` : 'Review rationale',
+        timestamp: `Scene 0${d.scene}`,
+      };
+    }),
+    ...(p5Full.uatSubmitted
+      ? [
+          {
+            id: 'p5_uat',
+            phase: 'Phase 5',
+            certification: 'AI-Native Product Management',
+            type: 'decision' as const,
+            choiceLabel: `UAT & n8n Submission: ${p5Full.uatOutcome}`,
+            impactSummary: `Static Graph: ${p5Full.n8nValidation?.score ?? 0}/10 pts`,
+            timestamp: 'Scene 10',
+          },
+        ]
+      : []),
+    ...PHASE6_MCQS.filter((m) => Boolean(p6Full.mcqAnswers[m.id]?.selected)).map((m) => {
+      const a = p6Full.mcqAnswers[m.id];
+      return {
+        id: `p6_${m.id}`,
+        phase: 'Phase 6',
+        certification: m.certification,
+        type: 'decision' as const,
+        choiceLabel: `Phase 6 MCQ (Scene 0${m.scene}): Option ${a.selected}`,
+        impactSummary: a.isCorrectLatest ? 'Aligned' : 'Needs revision',
+        timestamp: `Scene 0${m.scene}`,
+      };
+    }),
+    ...PHASE6_DECISIONS.filter((d) => Boolean(p6Full.decisionAnswers[d.id]?.selected)).map((d) => {
+      const a = p6Full.decisionAnswers[d.id];
+      return {
+        id: `p6_${d.id}`,
+        phase: 'Phase 6',
+        certification: 'AI-Native Project Management',
+        type: 'decision' as const,
+        choiceLabel: `Phase 6 Decision (Scene 0${d.scene}): Option ${a.selected}`,
+        impactSummary: a.isCorrectLatest ? `+${d.points} pts` : 'Needs revision',
+        timestamp: `Scene 0${d.scene}`,
+      };
+    }),
+    ...(p6Full.scorecardSubmitted
+      ? [{
+          id: 'p6_scorecard',
+          phase: 'Phase 6',
+          certification: 'AI-Native Project Management',
+          type: 'decision' as const,
+          choiceLabel: `Pilot Authorization: ${p6Full.phase6Outcome}`,
+          impactSummary: `Score: ${computePhase6Totals(p6Full).total}/100`,
+          timestamp: 'Scene 08',
+        }]
+      : []),
+    ...PHASE7_MCQS.filter((m) => Boolean(p7Full.mcqAnswers[m.id]?.selected)).map((m) => {
+      const a = p7Full.mcqAnswers[m.id];
+      return {
+        id: `p7_${m.id}`,
+        phase: 'Phase 7',
+        certification: m.certification,
+        type: 'decision' as const,
+        choiceLabel: `Phase 7 MCQ (Scene 0${m.scene}): Option ${a.selected}`,
+        impactSummary: a.isCorrectLatest ? 'Aligned' : 'Needs revision',
+        timestamp: `Scene 0${m.scene}`,
+      };
+    }),
+    ...(p7Full.reportSubmitted
+      ? [{
+          id: 'p7_report',
+          phase: 'Phase 7',
+          certification: 'AI-Native Product Management',
+          type: 'decision' as const,
+          choiceLabel: `Optimization Report: ${p7Full.approvedForPhase8 ? 'Approved' : 'Submitted'}`,
+          impactSummary: `Score: ${computePhase7Totals(p7Full).total}/100`,
+          timestamp: 'Scene 09',
+        }]
+      : []),
+    ...(p8Full.closureSubmitted
+      ? [{
+          id: 'p8_closure',
+          phase: 'Phase 8',
+          certification: 'AI-Native Project Management',
+          type: 'decision' as const,
+          choiceLabel: `Project Closure: ${p8Full.completionOutcome}`,
+          impactSummary: `Phase 8 Score: ${computePhase8Totals(p8Full).total}/100`,
+          timestamp: 'Scene 09',
+        }]
+      : []),
+  ];
+
+  const northstarTimeline = [
+    ...(p1Full.assignmentAccepted
+      ? [{ id: 'tl_p1_acc', title: 'Phase 1 · Assignment Accepted', detail: 'Joined Sahyadri Tech (Pune) for Northstar Bank engagement.', timestamp: 'Scene 01' }]
+      : []),
+    ...(p1Full.reviewedDocs.length > 0
+      ? [{ id: 'tl_p1_docs', title: `Phase 1 · Reviewed ${p1Full.reviewedDocs.length}/3 Briefs`, detail: p1Full.reviewedDocs.join(', '), timestamp: 'Scene 02' }]
+      : []),
+    ...(p1Full.reviewedFinance
+      ? [{ id: 'tl_p1_fin', title: 'Phase 1 · Hourly Economics Tested', detail: `Calculator set to ${p1Full.calculatorHours} billable hrs ($28/$11/$17).`, timestamp: 'Scene 03' }]
+      : []),
+    ...p1Full.notes.map((n) => ({
+      id: `tl_p1n_${n.id}`,
+      title: `Phase 1 Note · ${n.source}`,
+      detail: n.text,
+      timestamp: new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    })),
+    ...(p2Full.phase2Active
+      ? [{ id: 'tl_p2_start', title: 'Phase 2 · Project Initiation Active', detail: `Interviewed ${PHASE2_STAKEHOLDERS.filter((st) => st.questions.some((q) => p2Full.interviewedQuestions[`${st.id}_${q.id}`])).length}/6 stakeholders.`, timestamp: `Scene 0${p2Full.scene}` }]
+      : []),
+    ...p2Full.notes.map((n) => ({
+      id: `tl_p2n_${n.id}`,
+      title: `Phase 2 Note · ${n.source}`,
+      detail: n.text,
+      timestamp: new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    })),
+    ...(p3Full.phase3Active
+      ? [{ id: 'tl_p3_start', title: 'Phase 3 · AI Feasibility Discovery Active', detail: `Scene 0${p3Full.scene} · Concepts reviewed: ${p3Full.viewedConcepts.length}/9.`, timestamp: `Scene 0${p3Full.scene}` }]
+      : []),
+    ...p3Full.notes.map((n) => ({
+      id: `tl_p3n_${n.id}`,
+      title: `Phase 3 Note · ${n.source}`,
+      detail: n.text,
+      timestamp: new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    })),
+    ...(p4Full.phase4Active
+      ? [{ id: 'tl_p4_start', title: 'Phase 4 · Workflow Design & Execution Planning', detail: `Scene 0${p4Full.scene} · To-Be Stages: ${p4Full.toBeStages.length} · Workflow Nodes: ${p4Full.workflowNodes.length}.`, timestamp: `Scene 0${p4Full.scene}` }]
+      : []),
+    ...p4Full.notes.map((n) => ({
+      id: `tl_p4n_${n.id}`,
+      title: `Phase 4 Note · ${n.source}`,
+      detail: n.text,
+      timestamp: new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    })),
+    ...(p5Full.phase5Active
+      ? [{ id: 'tl_p5_start', title: 'Phase 5 · AI Workflow Development & Testing', detail: `Scene ${String(p5Full.scene).padStart(2, '0')} · Defects: ${p5Full.defects.length} · UAT: ${p5Full.uatOutcome}.`, timestamp: `Scene ${String(p5Full.scene).padStart(2, '0')}` }]
+      : []),
+    ...p5Full.notes.map((n) => ({
+      id: `tl_p5n_${n.id}`,
+      title: `Phase 5 Note · ${n.source}`,
+      detail: n.text,
+      timestamp: new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    })),
+    ...(p6Full.phase6Active
+      ? [{ id: 'tl_p6_start', title: 'Phase 6 · Deployment & Change Management', detail: `Scene 0${p6Full.scene} · Outcome: ${p6Full.phase6Outcome}.`, timestamp: `Scene 0${p6Full.scene}` }]
+      : []),
+    ...p6Full.notes.map((n) => ({
+      id: `tl_p6n_${n.id}`,
+      title: `Phase 6 Note · ${n.source}`,
+      detail: n.text,
+      timestamp: new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    })),
+    ...(p7Full.phase7Active
+      ? [{ id: 'tl_p7_start', title: 'Phase 7 · Performance Monitoring & Optimization', detail: `Scene 0${p7Full.scene} · Evaluated: ${Object.keys(p7Full.evalAssessments).length}/30.`, timestamp: `Scene 0${p7Full.scene}` }]
+      : []),
+    ...p7Full.notes.map((n) => ({
+      id: `tl_p7n_${n.id}`,
+      title: `Phase 7 Note · ${n.source}`,
+      detail: n.text,
+      timestamp: new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    })),
+    ...(p8Full.phase8Active
+      ? [{ id: 'tl_p8_start', title: 'Phase 8 · Project Closure & Client Handover', detail: `Scene 0${p8Full.scene} · Outcome: ${p8Full.completionOutcome}.`, timestamp: `Scene 0${p8Full.scene}` }]
+      : []),
+    ...p8Full.notes.map((n) => ({
+      id: `tl_p8n_${n.id}`,
+      title: `Phase 8 Note · ${n.source}`,
+      detail: n.text,
+      timestamp: new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    })),
+  ];
+
+  const activeDecisions = isNorthstar ? northstarDecisions : decisionLog;
+  const activeTimeline = isNorthstar ? northstarTimeline : journal;
   const projectChars = isNorthstar ? NORTHSTAR_CHARACTERS : CHARACTERS;
 
-  const northstarObjective =
-    !p1AssignmentAccepted || p1Scene === 1
+  const northstarObjective = p8Active
+    ? `Phase 8: Project Closure & Client Handover (Scene 0${p8Scene}).`
+    : p7Active
+    ? `Phase 7: Performance Monitoring & Optimization (Scene 0${p7Scene}).`
+    : p6Active
+    ? `Phase 6: Deployment & Change Management (Scene 0${p6Scene}).`
+    : p5Active
+    ? `Phase 5: AI Workflow Development & Testing (Scene ${String(p5Scene).padStart(2, '0')}).`
+    : p4Active
+    ? `Phase 4: Workflow Design & Execution Planning (Scene 0${p4Scene}).`
+    : p3Active
+    ? `Phase 3: AI Feasibility & Solution Discovery (Scene 0${p3Scene}).`
+    : p2Active
+    ? p2Scene === 1
+      ? 'Phase 2: Read Northstar Bank’s Ultimatum Email (Scene 01).'
+      : p2Scene === 2
+        ? 'Phase 2: Meet Ravi Menon for Project Initiation (Scene 02).'
+        : p2Scene === 3
+          ? 'Phase 2: Interview all 6 Stakeholders (Scene 03).'
+          : p2Scene === 4
+            ? 'Phase 2: Define the Problem Statement at Your PM Desk (Scene 04).'
+            : p2Scene === 5
+              ? 'Phase 2: Define Goals, Scope & Success Metrics (Scene 05).'
+              : p2Scene === 6
+                ? 'Phase 2: Build the Project Charter at Your PM Desk (Scene 06).'
+                : 'Phase 2 Complete — Approved Project Charter & PDF (Scene 07).'
+    : !p1AssignmentAccepted || p1Scene === 1
       ? 'Meet Ravi Menon in the Delivery Head Cabin (Scene 01).'
       : p1Scene === 2
         ? 'Review Ravi Menon’s Client & Contract Briefs (Scene 02).'
@@ -290,8 +704,185 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
                 ? 'Meet Ravi Menon for the Phase 1 Debrief (Scene 06).'
                 : 'Phase 1 Complete — Review Scorecard & PDF Deliverable (Scene 07).';
 
-  const northstarCta =
-    !p1AssignmentAccepted || p1Scene === 1
+  const northstarCta = p8Active
+    ? {
+        label: `Open Phase 8 · Scene 0${p8Scene}`,
+        onClick: () =>
+          useNorthstarPhase8Store
+            .getState()
+            .openDrawer(p8Scene >= 9 ? 'final_completion' : 'final_review'),
+      }
+    : p7Active
+    ? {
+        label: `Open Phase 7 · Scene 0${p7Scene}`,
+        onClick: () =>
+          useNorthstarPhase7Store
+            .getState()
+            .openDrawer(p7Scene >= 9 ? 'optimization_scorecard' : 'perf_review'),
+      }
+    : p6Active
+    ? {
+        label: `Open Phase 6 · Scene 0${p6Scene}`,
+        onClick: () =>
+          useNorthstarPhase6Store
+            .getState()
+            .openDrawer(p6Scene >= 8 ? 'pilot_scorecard' : 'deploy_kickoff'),
+      }
+    : p5Active
+    ? {
+        label: `Open Phase 5 · Scene ${String(p5Scene).padStart(2, '0')}`,
+        onClick: () =>
+          useNorthstarPhase5Store
+            .getState()
+            .openDrawer(
+              p5Scene === 1
+                ? 'exec_kickoff'
+                : p5Scene === 2
+                  ? 'n8n_env'
+                  : p5Scene === 3
+                    ? 'intake_build'
+                    : p5Scene === 4
+                      ? 'llm_structured'
+                      : p5Scene === 5
+                        ? 'business_systems'
+                        : p5Scene === 6
+                          ? 'conditional_branching'
+                          : p5Scene === 7
+                            ? 'hitl_governance'
+                            : p5Scene === 8
+                              ? 'testing_lab'
+                              : p5Scene === 9
+                                ? 'mid_project_challenge'
+                                : 'uat_demo'
+            ),
+      }
+    : p4Active
+    ? {
+        label:
+          p4Scene === 1
+            ? 'Meet Ravi Menon (Execution Handoff)'
+            : p4Scene === 2
+              ? 'Design To-Be Process Map'
+              : p4Scene === 3
+                ? 'Human–AI Responsibility Matrix'
+                : p4Scene === 4
+                  ? 'Visual AI Workflow Builder'
+                  : p4Scene === 5
+                    ? 'From SOPs to AI Instructions'
+                    : p4Scene === 6
+                      ? 'Work Breakdown Structure (WBS)'
+                      : p4Scene === 7
+                        ? 'RACI, Resources & Timeline'
+                        : p4Scene === 8
+                          ? 'Risks, Acceptance & Execution Plan'
+                          : 'View Phase 4 Scorecard',
+        onClick: () =>
+          useNorthstarPhase4Store
+            .getState()
+            .openDrawer(
+              p4Scene === 1
+                ? 'ravi_execution_handoff'
+                : p4Scene === 2
+                  ? 'to_be_process_map'
+                  : p4Scene === 3
+                    ? 'autonomy_matrix'
+                    : p4Scene === 4
+                      ? 'workflow_builder'
+                      : p4Scene === 5
+                        ? 'sop_instructions'
+                        : p4Scene === 6
+                          ? 'wbs_builder'
+                          : p4Scene === 7
+                            ? 'raci_timeline'
+                            : p4Scene === 8
+                              ? 'risk_plan_builder'
+                              : 'phase4_complete'
+            ),
+      }
+    : p3Active
+    ? {
+        label:
+          p3Scene === 1
+            ? 'Meet Ravi Menon (Discovery Handoff)'
+            : p3Scene === 2
+              ? 'Meet Ankit Rao (AI Lab)'
+              : p3Scene === 3
+                ? 'AI Opportunity Matrix'
+                : p3Scene === 4
+                  ? 'Model Selection & Cost Calculator'
+                  : p3Scene === 5
+                    ? 'AI Workflow vs. Agent'
+                    : p3Scene === 6
+                      ? 'Feasibility & Prioritization'
+                      : p3Scene === 7
+                        ? 'Build AI Feasibility Report'
+                        : 'View Phase 3 Scorecard',
+        onClick: () =>
+          useNorthstarPhase3Store
+            .getState()
+            .openDrawer(
+              p3Scene === 1
+                ? 'ravi_charter_handoff'
+                : p3Scene === 2
+                  ? 'ankit_concepts'
+                  : p3Scene === 3
+                    ? 'opportunity_matrix'
+                    : p3Scene === 4
+                      ? 'model_economics'
+                      : p3Scene === 5
+                        ? 'architecture_choice'
+                        : p3Scene === 6
+                          ? 'feasibility_prioritization'
+                          : p3Scene === 7
+                            ? 'feasibility_report'
+                            : 'phase3_complete'
+            ),
+      }
+    : p2Active
+    ? p2Scene === 1
+      ? {
+          label: 'Read Northstar Ultimatum Email',
+          onClick: () => useNorthstarPhase2Store.getState().openDrawer('client_email'),
+        }
+      : p2Scene === 2
+        ? {
+            label: 'Go to Ravi Menon (Initiation)',
+            onClick: () => interactWithCharacter('ravi'),
+          }
+        : p2Scene === 3
+          ? {
+              label: 'Open Stakeholder Discovery (6)',
+              onClick: () => useNorthstarPhase2Store.getState().openDrawer('stakeholder_interview'),
+            }
+          : p2Scene === 4
+            ? {
+                label: 'Define Problem Statement (PM Desk)',
+                onClick: () => {
+                  walkToPoint([-2.2, 0, 1.5], 'learner_desk');
+                  useNorthstarPhase2Store.getState().openDrawer('problem_statement');
+                },
+              }
+            : p2Scene === 5
+              ? {
+                  label: 'Goals, Scope & Metrics (PM Desk)',
+                  onClick: () => {
+                    walkToPoint([-2.2, 0, 1.5], 'learner_desk');
+                    useNorthstarPhase2Store.getState().openDrawer('goals_scope_metrics');
+                  },
+                }
+              : p2Scene === 6
+                ? {
+                    label: 'Build Project Charter (PM Desk)',
+                    onClick: () => {
+                      walkToPoint([-2.2, 0, 1.5], 'learner_desk');
+                      useNorthstarPhase2Store.getState().openDrawer('charter_builder');
+                    },
+                  }
+                : {
+                    label: 'View Phase 2 Scorecard',
+                    onClick: () => useNorthstarPhase2Store.getState().openDrawer('phase2_complete'),
+                  }
+    : !p1AssignmentAccepted || p1Scene === 1
       ? {
           label: 'Go to Ravi Menon (Delivery Head Cabin)',
           onClick: () => interactWithCharacter('ravi'),
@@ -354,7 +945,7 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
   };
 
   const handleCopyDecisionLog = () => {
-    const text = decisionLog
+    const text = activeDecisions
       .map(
         (d, i) =>
           `${i + 1}. [${d.phase} | ${d.certification} | ${d.type.toUpperCase()}] ${d.choiceLabel} -> ${d.impactSummary} (${d.timestamp})`
@@ -405,7 +996,23 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
                 </button>
               </div>
               <p className="text-[11px] text-[#17211C]/75 font-medium">
-                Phase {phaseLabel}
+                {isNorthstar && p8Active
+                  ? `Phase 8 · Project Closure & Client Handover (Scene 0${p8Scene})`
+                  : isNorthstar && p7Active
+                  ? `Phase 7 · Performance Monitoring & Optimization (Scene 0${p7Scene})`
+                  : isNorthstar && p6Active
+                  ? `Phase 6 · Deployment & Change Management (Scene 0${p6Scene})`
+                  : isNorthstar && p5Active
+                  ? `Phase 5 · AI Workflow Development & Testing (Scene ${String(p5Scene).padStart(2, '0')})`
+                  : isNorthstar && p4Active
+                  ? `Phase 4 · Workflow Design & Execution Planning (Scene 0${p4Scene})`
+                  : isNorthstar && p3Active
+                    ? `Phase 3 · AI Feasibility & Discovery (Scene 0${p3Scene})`
+                    : isNorthstar && p2Active
+                      ? `Phase 2 · Project Initiation (Scene 0${p2Scene})`
+                      : isNorthstar
+                        ? `Phase 1 · Understanding the Existing Business (Scene 0${p1Scene})`
+                        : `Phase ${phaseLabel}`}
               </p>
             </div>
           </div>
@@ -964,13 +1571,49 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
               onClick={() => {
                 if (isNorthstar) {
                   officeAudio.playClick();
-                  useNorthstarPhase1Store.getState().openDrawer('pm_workstation');
+                  if (p8Active) {
+                    useNorthstarPhase8Store.getState().openDrawer(p8Scene >= 9 ? 'final_completion' : 'exec_presentation');
+                  } else if (p7Active) {
+                    useNorthstarPhase7Store.getState().openDrawer(p7Scene >= 9 ? 'optimization_scorecard' : 'backlog_rice');
+                  } else if (p6Active) {
+                    useNorthstarPhase6Store.getState().openDrawer(p6Scene >= 8 ? 'pilot_scorecard' : 'deploy_strategy');
+                  } else if (p5Active) {
+                    useNorthstarPhase5Store.getState().openDrawer(p5Scene >= 10 ? 'uat_demo' : 'testing_lab');
+                  } else if (p4Active) {
+                    useNorthstarPhase4Store.getState().openDrawer('risk_plan_builder');
+                  } else if (p3Active) {
+                    useNorthstarPhase3Store.getState().openDrawer('feasibility_report');
+                  } else if (p2Active) {
+                    useNorthstarPhase2Store
+                      .getState()
+                      .openDrawer(
+                        p2Scene === 4
+                          ? 'problem_statement'
+                          : p2Scene === 5
+                            ? 'goals_scope_metrics'
+                            : 'charter_builder'
+                      );
+                  } else {
+                    useNorthstarPhase1Store.getState().openDrawer('pm_workstation');
+                  }
                 } else {
                   toggleDrawer('workspace');
                 }
               }}
               className={`p-2 rounded-lg cursor-pointer transition-colors ${
-                (isNorthstar ? p1ActiveDrawer === 'pm_workstation' : drawer === 'workspace')
+                (isNorthstar
+                  ? p5Active
+                    ? p5ActiveDrawer === 'uat_demo' || p5ActiveDrawer === 'testing_lab'
+                    : p4Active
+                    ? p4ActiveDrawer === 'risk_plan_builder'
+                    : p3Active
+                      ? p3ActiveDrawer === 'feasibility_report'
+                      : p2Active
+                        ? p2ActiveDrawer === 'problem_statement' ||
+                          p2ActiveDrawer === 'goals_scope_metrics' ||
+                          p2ActiveDrawer === 'charter_builder'
+                        : p1ActiveDrawer === 'pm_workstation'
+                  : drawer === 'workspace')
                   ? 'bg-[#064E3B] text-white'
                   : 'hover:bg-[#F5F7F6] text-[#064E3B]'
               }`}
@@ -1121,7 +1764,7 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
                           : 'text-[#17211C]/70'
                       }`}
                     >
-                      Decision Log ({decisionLog.length})
+                      Decision Log ({activeDecisions.length})
                     </button>
                     <button
                       type="button"
@@ -1132,7 +1775,7 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
                           : 'text-[#17211C]/70'
                       }`}
                     >
-                      Timeline ({journal.length})
+                      Timeline ({activeTimeline.length})
                     </button>
                   </div>
                   <button
@@ -1146,7 +1789,7 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
                 </div>
 
                 {journalTab === 'decisions' ? (
-                  decisionLog.length === 0 ? (
+                  activeDecisions.length === 0 ? (
                     <p className="text-[#17211C]/60">
                       {isNorthstar
                         ? 'No decisions logged yet. Speak with Ravi Menon (Delivery Head Cabin) to begin Phase 1.'
@@ -1154,7 +1797,7 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
                     </p>
                   ) : (
                     <div className="space-y-2">
-                      {decisionLog.map((d) => (
+                      {activeDecisions.map((d) => (
                         <div
                           key={d.id}
                           className="p-2.5 rounded-lg bg-[#F5F7F6] border border-[#064E3B]/10 space-y-1"
@@ -1188,7 +1831,7 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
                   )
                 ) : (
                   <div className="space-y-2">
-                    {journal.map((j) => (
+                    {activeTimeline.map((j) => (
                       <div
                         key={j.id}
                         className="p-2.5 rounded-lg bg-[#F5F7F6] border border-[#064E3B]/10"

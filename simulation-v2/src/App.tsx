@@ -10,7 +10,21 @@ import { IsometricCamera } from './environment/IsometricCamera';
 import { OfficeCharacters } from './characters/OfficeCharacters';
 import { GameHud } from './components/GameHud';
 import { NorthstarPhase1Overlay } from './components/NorthstarPhase1Overlay';
+import { NorthstarPhase2Overlay } from './components/NorthstarPhase2Overlay';
+import { NorthstarPhase3Overlay } from './components/NorthstarPhase3Overlay';
+import { NorthstarPhase4Overlay } from './components/NorthstarPhase4Overlay';
+import { NorthstarPhase5Overlay } from './components/NorthstarPhase5Overlay';
+import { NorthstarPhase6Overlay } from './components/NorthstarPhase6Overlay';
+import { NorthstarPhase7Overlay } from './components/NorthstarPhase7Overlay';
+import { NorthstarPhase8Overlay } from './components/NorthstarPhase8Overlay';
 import { useNorthstarPhase1Store } from './store/useNorthstarPhase1Store';
+import { useNorthstarPhase2Store } from './store/useNorthstarPhase2Store';
+import { useNorthstarPhase3Store } from './store/useNorthstarPhase3Store';
+import { useNorthstarPhase4Store } from './store/useNorthstarPhase4Store';
+import { useNorthstarPhase5Store } from './store/useNorthstarPhase5Store';
+import { useNorthstarPhase6Store } from './store/useNorthstarPhase6Store';
+import { useNorthstarPhase7Store } from './store/useNorthstarPhase7Store';
+import { useNorthstarPhase8Store } from './store/useNorthstarPhase8Store';
 
 function getTimeOfDayLighting(simulatedTime: string) {
   const lower = simulatedTime.toLowerCase();
@@ -180,7 +194,48 @@ export const App: React.FC = () => {
             <IsometricOffice
               onOpenWorkspace={() => {
                 if (useSimulationStore.getState().activeProject === 'northstar') {
-                  useNorthstarPhase1Store.getState().openDrawer('pm_workstation');
+                  const p5 = useNorthstarPhase5Store.getState();
+                  const p6 = useNorthstarPhase6Store.getState();
+                  const p7 = useNorthstarPhase7Store.getState();
+                  const p8 = useNorthstarPhase8Store.getState();
+                  const p4 = useNorthstarPhase4Store.getState();
+                  const p3 = useNorthstarPhase3Store.getState();
+                  const p2 = useNorthstarPhase2Store.getState();
+                  if (p8.phase8Active) {
+                    p8.openDrawer(p8.scene >= 9 ? 'final_completion' : 'exec_presentation');
+                  } else if (p7.phase7Active) {
+                    p7.openDrawer(p7.scene >= 9 ? 'optimization_scorecard' : 'backlog_rice');
+                  } else if (p6.phase6Active) {
+                    p6.openDrawer(p6.scene >= 8 ? 'pilot_scorecard' : 'deploy_strategy');
+                  } else if (p5.phase5Active) {
+                    p5.openDrawer(p5.scene >= 10 ? 'uat_demo' : p5.scene === 8 ? 'testing_lab' : 'intake_build');
+                  } else if (p4.phase4Active) {
+                    p4.openDrawer(
+                      p4.scene === 6
+                        ? 'wbs_builder'
+                        : p4.scene >= 8
+                          ? 'risk_plan_builder'
+                          : 'risk_plan_builder'
+                    );
+                  } else if (p3.phase3Active) {
+                    p3.openDrawer(
+                      p3.scene === 3
+                        ? 'opportunity_matrix'
+                        : p3.scene === 7 || p3.scene === 8
+                          ? 'feasibility_report'
+                          : 'feasibility_report'
+                    );
+                  } else if (p2.phase2Active) {
+                    p2.openDrawer(
+                      p2.scene === 4
+                        ? 'problem_statement'
+                        : p2.scene === 5
+                          ? 'goals_scope_metrics'
+                          : 'charter_builder'
+                    );
+                  } else {
+                    useNorthstarPhase1Store.getState().openDrawer('pm_workstation');
+                  }
                 } else {
                   setWorkspaceOpenNonce((n) => n + 1);
                 }
@@ -204,6 +259,13 @@ export const App: React.FC = () => {
       </Suspense>
       <GameHud workspaceOpenNonce={workspaceOpenNonce} />
       <NorthstarPhase1Overlay />
+      <NorthstarPhase2Overlay />
+      <NorthstarPhase3Overlay />
+      <NorthstarPhase4Overlay />
+      <NorthstarPhase5Overlay />
+      <NorthstarPhase6Overlay />
+      <NorthstarPhase7Overlay />
+      <NorthstarPhase8Overlay />
     </div>
   );
 };

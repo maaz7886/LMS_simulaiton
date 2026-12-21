@@ -89,6 +89,8 @@ export interface NorthstarPhase1State {
   tickTimer: () => void;
   toggleTimer: () => void;
   unlockScene: (scene: Phase1Scene) => void;
+  unlockPhase2: () => void;
+  lockPhase2: () => void;
   completePhase1: () => void;
   resetPhase1: () => void;
 }
@@ -152,7 +154,7 @@ const INITIAL_DATA = {
   skippedShadowingPenaltyApplied: false,
   timerSeconds: 300,
   timerRunning: false,
-  phase2Locked: true,
+  phase2Locked: false,
 };
 
 export const useNorthstarPhase1Store = create<NorthstarPhase1State>()(
@@ -308,16 +310,26 @@ export const useNorthstarPhase1Store = create<NorthstarPhase1State>()(
           unlockedScenes: Array.from(new Set([...s.unlockedScenes, scene])) as Phase1Scene[],
         })),
 
+      unlockPhase2: () => set({ phase2Locked: false }),
+      lockPhase2: () => set({ phase2Locked: true }),
+
       completePhase1: () =>
         set((s) => ({
           scene: 7,
           activeDrawer: 'phase1_complete',
-          phase2Locked: true,
+          phase2Locked: false,
           unlockedScenes: Array.from(new Set([...s.unlockedScenes, 7])) as Phase1Scene[],
         })),
 
       resetPhase1: () => set({ ...INITIAL_DATA }),
     }),
-    { name: 'northstar-3d-phase1-v1' }
+    {
+      name: 'northstar-3d-phase1-v1',
+      version: 2,
+      migrate: (persisted: unknown) => {
+        const state = (persisted ?? {}) as Record<string, unknown>;
+        return { ...state, phase2Locked: false };
+      },
+    }
   )
 );

@@ -10,7 +10,6 @@ import {
   Download,
   FileText,
   Laptop,
-  Lock,
   MessageSquare,
   NotebookPen,
   Pause,
@@ -41,6 +40,10 @@ import {
   computePhase1Totals,
   useNorthstarPhase1Store,
 } from '../store/useNorthstarPhase1Store';
+import { useNorthstarPhase2Store } from '../store/useNorthstarPhase2Store';
+import { useNorthstarPhase3Store } from '../store/useNorthstarPhase3Store';
+import { useNorthstarPhase4Store } from '../store/useNorthstarPhase4Store';
+import { useNorthstarPhase5Store } from '../store/useNorthstarPhase5Store';
 import { useSimulationStore } from '../store/useSimulationStore';
 import { downloadNorthstarPhase1Pdf } from '../utils/northstarPhase1Pdf';
 
@@ -104,6 +107,10 @@ const McqInlineCard: React.FC<{ q: Phase1Mcq }> = ({ q }) => {
 
 export const NorthstarPhase1Overlay: React.FC = () => {
   const activeProject = useSimulationStore((s) => s.activeProject);
+  const phase2Active = useNorthstarPhase2Store((s) => s.phase2Active);
+  const phase3Active = useNorthstarPhase3Store((s) => s.phase3Active);
+  const phase4Active = useNorthstarPhase4Store((s) => s.phase4Active);
+  const phase5Active = useNorthstarPhase5Store((s) => s.phase5Active);
   const learnerName = useSimulationStore((s) => s.playerCustomization.displayName) || 'Maaz Patel';
   const interactWithCharacter = useSimulationStore((s) => s.interactWithCharacter);
   const walkToPoint = useSimulationStore((s) => s.walkToPoint);
@@ -138,7 +145,7 @@ export const NorthstarPhase1Overlay: React.FC = () => {
     });
   }, [p1.calculatorHours]);
 
-  if (activeProject !== 'northstar') return null;
+  if (activeProject !== 'northstar' || phase2Active || phase3Active || phase4Active || phase5Active) return null;
 
   const toast = (msg: string) => {
     setSavedToast(msg);
@@ -215,10 +222,17 @@ export const NorthstarPhase1Overlay: React.FC = () => {
           <NotebookPen className="w-3.5 h-3.5 text-[#0F766E]" />
           Notes ({p1.notes.length})
         </button>
-        <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 text-[10px] font-semibold">
-          <Lock className="w-3 h-3" />
-          Phase 2 Locked
-        </span>
+        <button
+          type="button"
+          onClick={() => {
+            p1.closeDrawer();
+            useNorthstarPhase2Store.getState().enterPhase2();
+          }}
+          className="px-3 py-1.5 rounded-xl bg-[#064E3B] text-[#FFD43B] text-xs font-bold flex items-center gap-1 cursor-pointer"
+        >
+          Go to Phase 2
+          <ArrowRight className="w-3.5 h-3.5" />
+        </button>
       </div>
 
       {/* Scene 01 Assignment Notification Banner (until accepted) */}
@@ -1018,10 +1032,17 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
-                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 font-semibold">
-                      <Lock className="w-3.5 h-3.5 text-[#064E3B]" />
-                      Phase 2 Locked until instructor introduces next assignment
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        p1.closeDrawer();
+                        useNorthstarPhase2Store.getState().enterPhase2();
+                      }}
+                      className="px-4 py-2 rounded-xl bg-[#064E3B] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ArrowRight className="w-4 h-4 text-[#FFD43B]" />
+                      Start Phase 2 — Project Initiation
+                    </button>
                     <div className="flex gap-2">
                       <button
                         type="button"
