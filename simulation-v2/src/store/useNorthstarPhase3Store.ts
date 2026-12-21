@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { simZustandStorage } from './simStorage';
 import {
   OpportunityRowId,
   PHASE3_DECISIONS,
@@ -612,6 +613,7 @@ export const useNorthstarPhase3Store = create<NorthstarPhase3State>()(
     }),
     {
       name: 'northstar-3d-phase3-v1',
+      storage: simZustandStorage,
       version: 2,
       migrate: (persisted: unknown) => {
         const state = (persisted ?? {}) as Record<string, unknown>;

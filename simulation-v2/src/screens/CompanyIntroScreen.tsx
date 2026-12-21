@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowRight, Award, Building2, CheckCircle2, Compass, ShieldCheck, Sparkles, UserCog } from 'lucide-react';
 import { COMPANY_INTRO_DATA } from '../dialogue/wisprMissions';
 import { NORTHSTAR_INTRO_DATA } from '../dialogue/northstarMissions';
+import { isSupabaseConfigured } from '../lib/supabaseClient';
+import { getAuthSession, LmsAuthProfile, subscribeAuthSession } from '../store/authSession';
 import { useSimulationStore } from '../store/useSimulationStore';
 
 const NORTHSTAR_CERT_ROADMAP = [
@@ -66,6 +68,14 @@ export const CompanyIntroScreen: React.FC<CompanyIntroScreenProps> = ({ onOpenAd
   const learnerTeam = useSimulationStore((s) => s.learnerTeam);
   const setLearnerTeam = useSimulationStore((s) => s.setLearnerTeam);
   const [showCustomizer, setShowCustomizer] = useState(false);
+  const [auth, setAuth] = useState<LmsAuthProfile>(() => getAuthSession());
+
+  useEffect(() => subscribeAuthSession(setAuth), []);
+
+  const isLmsBound = isSupabaseConfigured && auth.status === 'authenticated';
+  const effectiveDisplayName = isLmsBound && auth.fullName ? auth.fullName : playerCustomization.displayName;
+  const effectiveCohort = isLmsBound && auth.cohort ? auth.cohort : learnerTeam;
+  const canOpenAdmin = !isSupabaseConfigured || auth.role === 'ADMIN';
 
   const introData = activeProject === 'northstar' ? NORTHSTAR_INTRO_DATA : COMPANY_INTRO_DATA;
 
@@ -198,25 +208,35 @@ export const CompanyIntroScreen: React.FC<CompanyIntroScreenProps> = ({ onOpenAd
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-[#17211C]">
                 <UserCog className="w-4 h-4 text-[#0F766E]" />
-                <span>PM Avatar: {playerCustomization.displayName}</span>
-                <span className="text-[11px] font-normal text-[#17211C]/60">(Optional)</span>
+                <span>PM Avatar: {effectiveDisplayName}</span>
+                {isLmsBound && (
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-[#064E3B] text-[10px] font-mono">
+                    {auth.role === 'ADMIN' ? 'ADMIN' : 'LMS Synced'} · {effectiveCohort}
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-3">
-                <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#17211C]/75">
-                  <span>Team</span>
-                  <select
-                    aria-label="Cohort Team"
-                    value={learnerTeam}
-                    onChange={(e) => setLearnerTeam(e.target.value)}
-                    className="px-2 py-1 rounded-md bg-white border border-[#064E3B]/20 text-xs font-medium text-[#17211C] focus:outline-none focus:border-[#0F766E] cursor-pointer"
-                  >
-                    {TEAMS.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {isLmsBound ? (
+                  <span className="text-[11px] font-semibold text-[#064E3B]">
+                    Cohort: {effectiveCohort}
+                  </span>
+                ) : (
+                  <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#17211C]/75">
+                    <span>Team</span>
+                    <select
+                      aria-label="Cohort Team"
+                      value={learnerTeam}
+                      onChange={(e) => setLearnerTeam(e.target.value)}
+                      className="px-2 py-1 rounded-md bg-white border border-[#064E3B]/20 text-xs font-medium text-[#17211C] focus:outline-none focus:border-[#0F766E] cursor-pointer"
+                    >
+                      {TEAMS.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowCustomizer((v) => !v)}
@@ -230,13 +250,16 @@ export const CompanyIntroScreen: React.FC<CompanyIntroScreenProps> = ({ onOpenAd
             {showCustomizer && (
               <div className="mt-3 pt-3 border-t border-[#064E3B]/10 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <label className="space-y-1">
-                  <span className="block text-[11px] font-semibold text-[#17211C]/70">Display Name</span>
+                  <span className="block text-[11px] font-semibold text-[#17211C]/70">
+                    Display Name {isLmsBound ? '(Synced from LMS)' : ''}
+                  </span>
                   <input
                     type="text"
                     maxLength={24}
-                    value={playerCustomization.displayName}
+                    disabled={isLmsBound}
+                    value={effectiveDisplayName}
                     onChange={(e) => setPlayerCustomization({ displayName: e.target.value })}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#064E3B]/20 text-xs focus:outline-none focus:border-[#0F766E]"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#064E3B]/20 text-xs focus:outline-none focus:border-[#0F766E] disabled:bg-slate-100 disabled:text-slate-600"
                   />
                 </label>
 
@@ -321,14 +344,16 @@ export const CompanyIntroScreen: React.FC<CompanyIntroScreenProps> = ({ onOpenAd
               <p className="text-xs text-[#17211C]/70">
                 Click anywhere on the 3D office floor to walk around furniture, or click an employee to talk.
               </p>
-              <button
-                type="button"
-                onClick={handleOpenAdmin}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#17211C]/60 hover:text-[#064E3B] underline underline-offset-2 cursor-pointer transition-colors"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Mentor / Admin Login
-              </button>
+              {canOpenAdmin && (
+                <button
+                  type="button"
+                  onClick={handleOpenAdmin}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#17211C]/60 hover:text-[#064E3B] underline underline-offset-2 cursor-pointer transition-colors"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  {isLmsBound ? 'Instructor Control Room (ADMIN)' : 'Mentor / Admin Login'}
+                </button>
+              )}
             </div>
             <button
               type="button"

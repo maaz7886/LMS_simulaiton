@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { simZustandStorage } from './simStorage';
 import {
   PHASE2_DECISIONS,
   PHASE2_MCQS,
@@ -504,6 +505,6 @@ export const useNorthstarPhase2Store = create<NorthstarPhase2State>()(
 
       resetPhase2: () => set((s) => ({ ...INITIAL_PHASE2_DATA, phase2Active: s.phase2Active })),
     }),
-    { name: 'northstar-3d-phase2-v1' }
+    { name: 'northstar-3d-phase2-v1', storage: simZustandStorage }
   )
 );

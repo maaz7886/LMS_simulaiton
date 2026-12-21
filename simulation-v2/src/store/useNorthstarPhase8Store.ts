@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { simZustandStorage } from './simStorage';
 import { useNorthstarPhase1Store, computePhase1Totals } from './useNorthstarPhase1Store';
 import { useNorthstarPhase2Store, computePhase2Totals } from './useNorthstarPhase2Store';
 import { useNorthstarPhase3Store, computePhase3Totals } from './useNorthstarPhase3Store';
@@ -482,6 +483,6 @@ export const useNorthstarPhase8Store = create<NorthstarPhase8State>()(
           phase8Active: s.phase8Active,
         })),
     }),
-    { name: 'northstar-3d-phase8-v1' }
+    { name: 'northstar-3d-phase8-v1', storage: simZustandStorage }
   )
 );

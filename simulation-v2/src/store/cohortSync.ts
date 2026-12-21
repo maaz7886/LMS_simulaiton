@@ -1,3 +1,6 @@
+import { isSupabaseConfigured } from '../lib/supabaseClient';
+import { getAuthSession } from './authSession';
+
 export type LiveMcqOptionKey = 'A' | 'B' | 'C' | 'D';
 
 export interface CohortDecisionSummary {
@@ -129,11 +132,16 @@ const INITIAL_COHORT_STATE: CohortSharedState = {
 };
 
 const listeners = new Set<(state: CohortSharedState) => void>();
+let remoteMirrorState: CohortSharedState = {
+  ...INITIAL_COHORT_STATE,
+  phaseLockEnabled: isSupabaseConfigured,
+  unlockedPhase: isSupabaseConfigured ? 0 : 1,
+};
 let broadcastChannel: BroadcastChannel | null = null;
 let listenersAttached = false;
 
 function getChannel(): BroadcastChannel | null {
-  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') {
+  if (isSupabaseConfigured || typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') {
     return null;
   }
   if (!broadcastChannel) {
@@ -158,7 +166,9 @@ function normalizeState(raw: unknown): CohortSharedState {
       typeof obj.mentorFeedback === 'string' ? obj.mentorFeedback : null,
     phaseLockEnabled: Boolean(obj.phaseLockEnabled),
     unlockedPhase:
-      typeof obj.unlockedPhase === 'number' ? obj.unlockedPhase : 1,
+      typeof obj.unlockedPhase === 'number'
+        ? Math.max(0, Math.min(8, obj.unlockedPhase))
+        : 1,
     decisionSplits:
       obj.decisionSplits && typeof obj.decisionSplits === 'object'
         ? obj.decisionSplits
@@ -167,6 +177,9 @@ function normalizeState(raw: unknown): CohortSharedState {
 }
 
 export function getOrCreateLearnerId(): string {
+  const auth = getAuthSession();
+  if (auth.userId) return auth.userId;
+  if (isSupabaseConfigured) return 'unauthenticated';
   if (typeof window === 'undefined') return 'learner-ssr';
   try {
     const existing = window.localStorage.getItem(LEARNER_ID_KEY);
@@ -182,6 +195,7 @@ export function getOrCreateLearnerId(): string {
 }
 
 export function getCohortState(): CohortSharedState {
+  if (isSupabaseConfigured) return remoteMirrorState;
   if (typeof window === 'undefined') return { ...INITIAL_COHORT_STATE };
   try {
     const raw = window.localStorage.getItem(COHORT_STORAGE_KEY);
@@ -190,6 +204,22 @@ export function getCohortState(): CohortSharedState {
   } catch {
     return { ...INITIAL_COHORT_STATE };
   }
+}
+
+export function isCohortPhaseUnlocked(phase: number): boolean {
+  const auth = getAuthSession();
+  if (isSupabaseConfigured && auth.role === 'ADMIN') return true;
+  const st = getCohortState();
+  if (!st.phaseLockEnabled) return true;
+  return phase <= st.unlockedPhase;
+}
+
+export function applyRemoteCohortPatch(patch: Partial<CohortSharedState>): void {
+  remoteMirrorState = normalizeState({
+    ...remoteMirrorState,
+    ...patch,
+  });
+  notifyListeners(remoteMirrorState);
 }
 
 function notifyListeners(state: CohortSharedState) {
@@ -203,6 +233,11 @@ function notifyListeners(state: CohortSharedState) {
 }
 
 function persistAndBroadcast(next: CohortSharedState) {
+  if (isSupabaseConfigured) {
+    remoteMirrorState = normalizeState(next);
+    notifyListeners(remoteMirrorState);
+    return;
+  }
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(COHORT_STORAGE_KEY, JSON.stringify(next));
@@ -218,7 +253,7 @@ function persistAndBroadcast(next: CohortSharedState) {
 }
 
 function ensureGlobalListeners() {
-  if (typeof window === 'undefined' || listenersAttached) return;
+  if (isSupabaseConfigured || typeof window === 'undefined' || listenersAttached) return;
   listenersAttached = true;
 
   window.addEventListener('storage', (e) => {
@@ -329,7 +364,7 @@ export function setCohortPhaseLock(
   persistAndBroadcast({
     ...curr,
     phaseLockEnabled,
-    unlockedPhase: Math.max(1, Math.min(6, unlockedPhase)),
+    unlockedPhase: Math.max(0, Math.min(8, unlockedPhase)),
   });
 }
 

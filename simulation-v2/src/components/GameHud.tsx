@@ -55,14 +55,22 @@ import { PHASE5_DECISIONS, PHASE5_MCQS } from '../data/northstarPhase5Data';
 import { CHARACTERS } from '../company-data/officeLayout';
 import { NORTHSTAR_CHARACTERS } from '../company-data/northstarLayout';
 import { officeAudio } from '../audio/officeAudio';
+import { isSupabaseConfigured } from '../lib/supabaseClient';
+import { getAuthSession, LmsAuthProfile, subscribeAuthSession } from '../store/authSession';
 import {
   CohortSharedState,
   LiveMcqOptionKey,
   getCohortState,
   getOrCreateLearnerId,
+  isCohortPhaseUnlocked,
   subscribeCohortState,
-  submitMcqResponse,
 } from '../store/cohortSync';
+import {
+  getRemoteSyncStatus,
+  RemoteSyncStatus,
+  subscribeRemoteSyncStatus,
+} from '../store/remotePersistence';
+import { submitLiveMcqResponseRemote } from '../store/syncAdapter';
 
 type DrawerTab = 'journal' | 'evidence' | 'team' | 'workspace' | 'settings' | null;
 
@@ -240,6 +248,8 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
   const [cohortState, setCohortState] = useState<CohortSharedState>(() =>
     getCohortState()
   );
+  const [auth, setAuth] = useState<LmsAuthProfile>(() => getAuthSession());
+  const [syncStatus, setSyncStatus] = useState<RemoteSyncStatus>(() => getRemoteSyncStatus());
   const [selectedMcqOption, setSelectedMcqOption] =
     useState<LiveMcqOptionKey | null>(null);
   const [mcqRationale, setMcqRationale] = useState('');
@@ -273,9 +283,16 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
   }, [audioEnabled]);
 
   useEffect(() => {
-    return subscribeCohortState((next) => {
+    const unsubCohort = subscribeCohortState((next) => {
       setCohortState(next);
     });
+    const unsubAuth = subscribeAuthSession(setAuth);
+    const unsubSync = subscribeRemoteSyncStatus(setSyncStatus);
+    return () => {
+      unsubCohort();
+      unsubAuth();
+      unsubSync();
+    };
   }, []);
 
   useEffect(() => {
@@ -927,6 +944,24 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
     ? projectChars.find((c) => c.id === availableMissionChar)
     : null;
 
+  const effectiveNorthstarPhase = isNorthstar
+    ? p8Active
+      ? 8
+      : p7Active
+        ? 7
+        : p6Active
+          ? 6
+          : p5Active
+            ? 5
+            : p4Active
+              ? 4
+              : p3Active
+                ? 3
+                : p2Active
+                  ? 2
+                  : currentPhase
+    : currentPhase;
+
   const formattedBudget = isNorthstar
     ? `$${budget.toLocaleString('en-US')}`
     : `₹${budget.toLocaleString('en-IN')}`;
@@ -980,6 +1015,30 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
                     }`}
                   >
                     {runMode}
+                  </span>
+                )}
+                {isSupabaseConfigured ? (
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${
+                      syncStatus.phase === 'error'
+                        ? 'bg-red-100 text-red-700'
+                        : syncStatus.phase === 'saving' || syncStatus.phase === 'hydrating'
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-emerald-50 text-[#0F766E]'
+                    }`}
+                    title={syncStatus.error || (auth.fullName ? `Synced for ${auth.fullName}` : 'Supabase Realtime')}
+                  >
+                    {syncStatus.phase === 'saving'
+                      ? 'Saving...'
+                      : syncStatus.phase === 'hydrating'
+                        ? 'Loading...'
+                        : syncStatus.phase === 'error'
+                          ? 'Sync Warning'
+                          : 'DB Synced'}
+                  </span>
+                ) : (
+                  <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-slate-100 text-slate-600">
+                    Offline Local
                   </span>
                 )}
                 <button
@@ -1682,9 +1741,9 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
           </div>
 
           {/* Bottom Centre: Single Contextual Next Action (or Phase Lock notice) */}
-          {isNorthstar && cohortState.phaseLockEnabled && currentPhase > cohortState.unlockedPhase ? (
+          {isNorthstar && !isCohortPhaseUnlocked(effectiveNorthstarPhase) ? (
             <div className="pointer-events-auto inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-100 border border-amber-300 text-amber-950 text-xs font-bold shadow-md">
-              Waiting for your instructor to unlock Phase {currentPhase}...
+              Waiting for your instructor to unlock Phase {effectiveNorthstarPhase}...
             </div>
           ) : isNorthstar ? (
             <button
@@ -2545,16 +2604,20 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
                       onClick={() => {
                         if (!selectedMcqOption) return;
                         officeAudio.playClick();
-                        submitMcqResponse({
-                          learnerId,
-                          learnerName: playerCustomization.displayName,
-                          team: learnerTeam,
-                          option: selectedMcqOption,
-                          rationale: mcqRationale.trim(),
-                          timestamp: new Date().toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          }),
+                        void submitLiveMcqResponseRemote({
+                          projectId: activeProject,
+                          mcqId: activeMcq.id,
+                          response: {
+                            learnerId,
+                            learnerName: auth.fullName || playerCustomization.displayName,
+                            team: auth.cohort || learnerTeam,
+                            option: selectedMcqOption,
+                            rationale: mcqRationale.trim(),
+                            timestamp: new Date().toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            }),
+                          },
                         });
                       }}
                       className="w-full py-2.5 rounded-xl bg-[#FFD43B] hover:bg-[#fcc419] disabled:opacity-45 disabled:cursor-not-allowed text-[#17211C] font-bold cursor-pointer transition-colors"

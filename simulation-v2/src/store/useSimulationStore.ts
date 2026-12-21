@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { simZustandStorage } from './simStorage';
+import { getAuthSession } from './authSession';
 import {
   CharacterId,
   CHARACTERS,
@@ -191,6 +193,33 @@ interface SimulationState {
 
 export const PM_DESK_SEAT: [number, number, number] = [-2.3, 0, -0.48];
 
+interface RemoteSimulationHooks {
+  onProjectSelected?: (project: ProjectId) => void;
+  onStartPracticeRun?: (project: ProjectId) => void;
+  onPostMortemAndReplay?: (notes: string, checkpoint: CheckpointSnapshot | null) => void;
+}
+
+let remoteHooks: RemoteSimulationHooks = {};
+
+export function setRemoteSimulationHooks(hooks: RemoteSimulationHooks): void {
+  remoteHooks = hooks;
+}
+
+function resolveDefaultDisplayName(project: ProjectId, currentName?: string): string {
+  const auth = getAuthSession();
+  if (auth.status === 'authenticated' && auth.fullName?.trim()) {
+    return auth.fullName.trim();
+  }
+  if (currentName && currentName !== 'You (PM)' && currentName !== 'Maaz Patel') {
+    return currentName;
+  }
+  return project === 'northstar' ? 'Maaz Patel' : 'You (PM)';
+}
+
+export function getInitialCoreSnapshot(project: ProjectId) {
+  return getInitialForProject(project);
+}
+
 function buildReturnToDeskPath(
   from: [number, number, number]
 ): [number, number, number][] {
@@ -341,15 +370,13 @@ export const useSimulationStore = create<SimulationState>()(
         playerPositionRef.z = PM_DESK_SEAT[2];
         playerPositionRef.facing = 0;
         const currCust = get().playerCustomization;
-        const nextDisplayName =
-          project === 'northstar' && currCust.displayName === 'You (PM)'
-            ? 'Maaz Patel'
-            : currCust.displayName;
+        const nextDisplayName = resolveDefaultDisplayName(project, currCust.displayName);
         set({
           ...getInitialForProject(project),
           playerCustomization: { ...currCust, displayName: nextDisplayName },
           screen: 'intro',
         });
+        remoteHooks.onProjectSelected?.(project);
       },
 
       backToProjects: () => set({ screen: 'intro', activeDialogueNodeId: null }),
@@ -1099,8 +1126,10 @@ export const useSimulationStore = create<SimulationState>()(
       },
 
       savePostMortemAndReplay: (notes) => {
+        const cp = get().checkpointState;
         set({ postMortemNotes: notes, runMode: 'practice' });
         get().replayFromLastGate();
+        remoteHooks.onPostMortemAndReplay?.(notes, cp);
       },
 
       replayFromLastGate: () => {
@@ -1137,30 +1166,39 @@ export const useSimulationStore = create<SimulationState>()(
         set({ simulationCompleted: false, pilotHalted: false }),
 
       resetSimulation: () => {
+        const prevProject = get().activeProject;
         const wasDone = get().pilotHalted || get().simulationCompleted;
         playerPositionRef.x = PM_DESK_SEAT[0];
         playerPositionRef.z = PM_DESK_SEAT[2];
         playerPositionRef.facing = 0;
-        if (get().activeProject === 'northstar') {
+        if (prevProject === 'northstar') {
           useNorthstarPhase1Store.getState().resetPhase1();
+          useNorthstarPhase2Store.getState().resetPhase2();
+          useNorthstarPhase3Store.getState().resetPhase3();
+          useNorthstarPhase4Store.getState().resetPhase4();
+          useNorthstarPhase5Store.getState().resetPhase5();
+          useNorthstarPhase6Store.getState().resetPhase6();
+          useNorthstarPhase7Store.getState().resetPhase7();
+          useNorthstarPhase8Store.getState().resetPhase8();
         }
         const currCust = get().playerCustomization;
-        const nextDisplayName =
-          get().activeProject === 'northstar' && currCust.displayName === 'You (PM)'
-            ? 'Maaz Patel'
-            : currCust.displayName;
+        const nextDisplayName = resolveDefaultDisplayName(prevProject, currCust.displayName);
         set({
-          ...getInitialForProject(get().activeProject),
+          ...getInitialForProject(prevProject),
           playerCustomization: { ...currCust, displayName: nextDisplayName },
           runMode: wasDone ? 'practice' : get().runMode,
           screen: 'office',
           onboardingDismissed: false,
         });
         syncLearnerToCohort(get());
+        if (wasDone) {
+          remoteHooks.onStartPracticeRun?.(prevProject);
+        }
       },
     }),
     {
       name: 'aivalytics-sim-v2-state',
+      storage: simZustandStorage,
       onRehydrateStorage: () => (state) => {
         if (state?.playerPos) {
           playerPositionRef.x = state.playerPos[0];
@@ -1292,11 +1330,18 @@ export function getZoneById(id: OfficeZoneId) {
 }
 
 function syncLearnerToCohort(state: SimulationState) {
+  const auth = getAuthSession();
   const latest = state.decisionLog[state.decisionLog.length - 1];
   publishLearnerProgress({
     id: getOrCreateLearnerId(),
-    name: state.playerCustomization.displayName || (state.activeProject === 'northstar' ? 'Maaz Patel' : 'You (PM)'),
-    team: state.learnerTeam || 'Team 1',
+    name:
+      (auth.status === 'authenticated' && auth.fullName) ||
+      state.playerCustomization.displayName ||
+      (state.activeProject === 'northstar' ? 'Maaz Patel' : 'You (PM)'),
+    team:
+      (auth.status === 'authenticated' && auth.cohort) ||
+      state.learnerTeam ||
+      'Team 1',
     project: state.activeProject,
     currentPhase: state.currentPhase,
     phaseLabel: state.phaseLabel,

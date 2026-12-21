@@ -1,7 +1,29 @@
-import React, { Suspense, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { ContactShadows, Environment, Html, Lightformer } from '@react-three/drei';
+import { Lock, LogIn, RefreshCw, ShieldAlert } from 'lucide-react';
 import * as THREE from 'three';
+import { isSupabaseConfigured, resolveLmsPortalUrl } from './lib/supabaseClient';
+import { buildSimPath, parseSimRoute } from './lib/simRouter';
+import {
+  getAuthSession,
+  initLmsSession,
+  LmsAuthProfile,
+  subscribeAuthSession,
+  syncCookieSessionOnFocus,
+} from './store/authSession';
+import {
+  CohortSharedState,
+  getCohortState,
+  subscribeCohortState,
+} from './store/cohortSync';
+import {
+  clearRemoteSyncError,
+  getRemoteSyncStatus,
+  initRemotePersistence,
+  RemoteSyncStatus,
+  subscribeRemoteSyncStatus,
+} from './store/remotePersistence';
 import { useSimulationStore } from './store/useSimulationStore';
 import { CompanyIntroScreen } from './screens/CompanyIntroScreen';
 import { InstructorScreen } from './screens/InstructorScreen';
@@ -99,15 +121,74 @@ function getTimeOfDayLighting(simulatedTime: string) {
 }
 
 export const App: React.FC = () => {
+  const activeProject = useSimulationStore((s) => s.activeProject);
   const screen = useSimulationStore((s) => s.screen);
   const qualityPreset = useSimulationStore((s) => s.qualityPreset);
   const simulatedTime = useSimulationStore((s) => s.simulatedTime);
   const [workspaceOpenNonce, setWorkspaceOpenNonce] = useState(0);
+  const [auth, setAuth] = useState<LmsAuthProfile>(() => getAuthSession());
+  const [syncStatus, setSyncStatus] = useState<RemoteSyncStatus>(() => getRemoteSyncStatus());
+  const [cohortState, setCohortState] = useState<CohortSharedState>(() => getCohortState());
+
+  const p2Active = useNorthstarPhase2Store((s) => s.phase2Active);
+  const p3Active = useNorthstarPhase3Store((s) => s.phase3Active);
+  const p4Active = useNorthstarPhase4Store((s) => s.phase4Active);
+  const p5Active = useNorthstarPhase5Store((s) => s.phase5Active);
+  const p6Active = useNorthstarPhase6Store((s) => s.phase6Active);
+  const p7Active = useNorthstarPhase7Store((s) => s.phase7Active);
+  const p8Active = useNorthstarPhase8Store((s) => s.phase8Active);
+
   const [showInstructor, setShowInstructor] = useState(() => {
     if (typeof window === 'undefined') return false;
-    const params = new URLSearchParams(window.location.search);
-    return params.get('instructor') === '1' || params.get('admin') === '1';
+    return parseSimRoute(window.location.pathname, window.location.search).instructor;
   });
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const parsed = parseSimRoute(window.location.pathname, window.location.search);
+      if (parsed.project) {
+        useSimulationStore.setState({
+          activeProject: parsed.project,
+          ...(parsed.screen ? { screen: parsed.screen } : {}),
+        });
+      }
+    }
+
+    const unsubPersistence = initRemotePersistence();
+    const unsubAuth = subscribeAuthSession(setAuth);
+    const unsubSync = subscribeRemoteSyncStatus(setSyncStatus);
+    const unsubCohort = subscribeCohortState(setCohortState);
+
+    void initLmsSession();
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void syncCookieSessionOnFocus();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      unsubPersistence();
+      unsubAuth();
+      unsubSync();
+      unsubCohort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.location.hash.includes('access_token') || window.location.search.includes('token_handoff')) {
+      return;
+    }
+    const desired = buildSimPath(activeProject, screen, showInstructor);
+    if (window.location.pathname !== desired && !window.location.search.includes('instructor') && !window.location.search.includes('admin')) {
+      window.history.replaceState({}, document.title, desired);
+    }
+  }, [activeProject, screen, showInstructor]);
 
   const lighting = useMemo(() => getTimeOfDayLighting(simulatedTime), [simulatedTime]);
 
@@ -116,13 +197,117 @@ export const App: React.FC = () => {
   const shadowSize =
     qualityPreset === 'performance' ? 1024 : qualityPreset === 'balanced' ? 1536 : 2048;
 
+  if (isSupabaseConfigured && auth.status === 'loading') {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center gap-3 bg-[#F5F7F6] text-[#064E3B]">
+        <div className="w-8 h-8 rounded-full border-3 border-[#064E3B]/20 border-t-[#064E3B] animate-spin" />
+        <p className="text-xs font-semibold tracking-wide">
+          Verifying AIvalytics LMS session...
+        </p>
+      </div>
+    );
+  }
+
+  if (isSupabaseConfigured && auth.status === 'unauthenticated') {
+    const lmsLoginUrl = `${resolveLmsPortalUrl()}/login`;
+    return (
+      <div className="w-full h-full bg-[#F5F7F6] text-[#17211C] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white rounded-2xl border border-[#064E3B]/15 shadow-xl p-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#064E3B] text-[#FFD43B] flex items-center justify-center shrink-0">
+              <Lock className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-[11px] font-mono uppercase tracking-wider text-[#0F766E] font-bold">
+                LMS Single Sign-On Required
+              </p>
+              <h1 className="text-lg font-bold text-[#064E3B]">
+                Launch from AIvalytics LMS
+              </h1>
+            </div>
+          </div>
+          <p className="text-xs text-[#17211C]/75 leading-relaxed">
+            {auth.error ||
+              'Sign in through the AIvalytics LMS portal first so your cohort, progress, and character profile sync securely via your shared LMS session.'}
+          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => void initLmsSession()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#064E3B]/20 text-xs font-semibold text-[#064E3B] hover:bg-[#F5F7F6] cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Retry Session
+            </button>
+            <a
+              href={lmsLoginUrl}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#064E3B] text-[#FFD43B] text-xs font-bold hover:bg-[#0F766E] transition-colors"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              Open LMS Sign In
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (showInstructor) {
+    if (isSupabaseConfigured && auth.role !== 'ADMIN') {
+      return (
+        <div className="w-full h-full bg-[#F5F7F6] text-[#17211C] flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-red-200 shadow-xl p-6 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-5 h-5" />
+              </div>
+              <div>
+                <h1 className="text-lg font-bold text-red-900">
+                  Instructor Access Denied
+                </h1>
+                <p className="text-xs text-[#17211C]/70">
+                  Only LMS accounts with the ADMIN role can open Instructor Control Room.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowInstructor(false)}
+              className="w-full py-2 rounded-xl bg-[#064E3B] text-white text-xs font-bold cursor-pointer"
+            >
+              Return to Simulation
+            </button>
+          </div>
+        </div>
+      );
+    }
     return <InstructorScreen onExit={() => setShowInstructor(false)} />;
   }
 
   if (screen === 'intro') {
     return <CompanyIntroScreen onOpenAdmin={() => setShowInstructor(true)} />;
   }
+
+  const effectiveNorthstarPhase = p8Active
+    ? 8
+    : p7Active
+      ? 7
+      : p6Active
+        ? 6
+        : p5Active
+          ? 5
+          : p4Active
+            ? 4
+            : p3Active
+              ? 3
+              : p2Active
+                ? 2
+                : 1;
+  const isNorthstarPhaseLocked =
+    activeProject === 'northstar' &&
+    !(isSupabaseConfigured && auth.role === 'ADMIN') &&
+    cohortState.phaseLockEnabled &&
+    effectiveNorthstarPhase > cohortState.unlockedPhase;
 
   return (
     <div className="relative w-full h-full bg-[#DCE8F2]">
@@ -258,14 +443,61 @@ export const App: React.FC = () => {
         </Canvas>
       </Suspense>
       <GameHud workspaceOpenNonce={workspaceOpenNonce} />
-      <NorthstarPhase1Overlay />
-      <NorthstarPhase2Overlay />
-      <NorthstarPhase3Overlay />
-      <NorthstarPhase4Overlay />
-      <NorthstarPhase5Overlay />
-      <NorthstarPhase6Overlay />
-      <NorthstarPhase7Overlay />
-      <NorthstarPhase8Overlay />
+      {syncStatus.phaseLockedError && (
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 max-w-md bg-red-600 text-white px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-3 text-xs font-semibold">
+          <Lock className="w-4 h-4 shrink-0" />
+          <span className="flex-1">{syncStatus.phaseLockedError}</span>
+          <button
+            type="button"
+            onClick={clearRemoteSyncError}
+            className="underline text-white/90 hover:text-white cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+      {isNorthstarPhaseLocked ? (
+        <div className="fixed inset-x-0 bottom-20 z-30 flex justify-center px-4 pointer-events-none">
+          <div className="pointer-events-auto max-w-md bg-amber-50 border border-amber-300 text-amber-950 px-5 py-3.5 rounded-2xl shadow-xl flex items-center gap-3 text-xs">
+            <Lock className="w-5 h-5 text-amber-600 shrink-0" />
+            <div className="flex-1">
+              <p className="font-bold">Waiting for your instructor</p>
+              <p className="text-[11px] text-amber-900/80">
+                Phase {effectiveNorthstarPhase} is currently locked for{' '}
+                {auth.cohort || 'your cohort'} (unlocked up to Phase {cohortState.unlockedPhase}).
+              </p>
+            </div>
+            {effectiveNorthstarPhase > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (p8Active) useNorthstarPhase8Store.getState().exitToPhase7();
+                  else if (p7Active) useNorthstarPhase7Store.getState().exitToPhase6();
+                  else if (p6Active) useNorthstarPhase6Store.getState().exitToPhase5();
+                  else if (p5Active) useNorthstarPhase5Store.getState().exitToPhase4();
+                  else if (p4Active) useNorthstarPhase4Store.getState().exitToPhase3();
+                  else if (p3Active) useNorthstarPhase3Store.getState().exitToPhase2();
+                  else if (p2Active) useNorthstarPhase2Store.getState().exitToPhase1();
+                }}
+                className="px-2.5 py-1.5 rounded-lg bg-amber-200/80 hover:bg-amber-300 text-amber-950 font-bold text-[11px] shrink-0 cursor-pointer"
+              >
+                Back to Phase {effectiveNorthstarPhase - 1}
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <>
+          <NorthstarPhase1Overlay />
+          <NorthstarPhase2Overlay />
+          <NorthstarPhase3Overlay />
+          <NorthstarPhase4Overlay />
+          <NorthstarPhase5Overlay />
+          <NorthstarPhase6Overlay />
+          <NorthstarPhase7Overlay />
+          <NorthstarPhase8Overlay />
+        </>
+      )}
     </div>
   );
 };

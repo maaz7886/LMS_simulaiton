@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { simZustandStorage } from './simStorage';
 import { useNorthstarPhase5Store } from './useNorthstarPhase5Store';
 import {
   PHASE6_DECISIONS,
@@ -515,6 +516,6 @@ export const useNorthstarPhase6Store = create<NorthstarPhase6State>()(
           phase7Locked: s.phase7Locked,
         })),
     }),
-    { name: 'northstar-3d-phase6-v1' }
+    { name: 'northstar-3d-phase6-v1', storage: simZustandStorage }
   )
 );

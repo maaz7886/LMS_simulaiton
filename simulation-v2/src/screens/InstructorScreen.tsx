@@ -6,17 +6,23 @@ import {
   CheckCircle2,
   Compass,
   Download,
+  Eye,
   FileText,
   KeyRound,
   Lock,
   Play,
   Plus,
+  RefreshCw,
   RotateCcw,
   Send,
+  ShieldAlert,
   ShieldCheck,
   Unlock,
   Users,
+  X,
 } from 'lucide-react';
+import { isSupabaseConfigured } from '../lib/supabaseClient';
+import { getAuthSession, LmsAuthProfile, subscribeAuthSession } from '../store/authSession';
 import {
   CohortSharedState,
   LiveMcqOptionKey,
@@ -30,6 +36,19 @@ import {
   setCohortPhaseLock,
   subscribeCohortState,
 } from '../store/cohortSync';
+import {
+  closeRemoteLiveMcq,
+  exportCsvDownload,
+  fetchAvailableCohorts,
+  fetchInstructorCohortSnapshot,
+  InstructorCohortSnapshot,
+  InstructorLearnerRunRow,
+  pushRemoteLiveMcq,
+  revealRemoteLiveMcq,
+  sendRemoteMentorFeedback,
+  setRemoteCohortPhaseLock,
+  subscribeInstructorCohort,
+} from '../store/syncAdapter';
 import { useSimulationStore } from '../store/useSimulationStore';
 import {
   Phase1DrawerMode,
@@ -197,30 +216,44 @@ const PHASE5_SCENES: {
 ];
 
 export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) => {
-  const [unlocked, setUnlocked] = useState(false);
+  const [auth, setAuth] = useState<LmsAuthProfile>(() => getAuthSession());
+  const [unlocked, setUnlocked] = useState(() =>
+    isSupabaseConfigured ? auth.role === 'ADMIN' : false
+  );
   const [passcode, setPasscode] = useState('');
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState<'northstar_p1' | 'northstar_p2' | 'northstar_p3' | 'northstar_p4' | 'northstar_p5' | 'northstar_p6' | 'northstar_p7' | 'northstar_p8' | 'cohort'>(() =>
-    useSimulationStore.getState().activeProject === 'northstar'
-      ? useNorthstarPhase8Store.getState().phase8Active
-        ? 'northstar_p8'
-        : useNorthstarPhase7Store.getState().phase7Active
-          ? 'northstar_p7'
-          : useNorthstarPhase6Store.getState().phase6Active
-            ? 'northstar_p6'
-            : useNorthstarPhase5Store.getState().phase5Active
-              ? 'northstar_p5'
-              : useNorthstarPhase4Store.getState().phase4Active
-                ? 'northstar_p4'
-                : useNorthstarPhase3Store.getState().phase3Active
-                  ? 'northstar_p3'
-                  : useNorthstarPhase2Store.getState().phase2Active
-                    ? 'northstar_p2'
-                    : 'northstar_p1'
-      : 'cohort'
+    isSupabaseConfigured
+      ? 'cohort'
+      : useSimulationStore.getState().activeProject === 'northstar'
+        ? useNorthstarPhase8Store.getState().phase8Active
+          ? 'northstar_p8'
+          : useNorthstarPhase7Store.getState().phase7Active
+            ? 'northstar_p7'
+            : useNorthstarPhase6Store.getState().phase6Active
+              ? 'northstar_p6'
+              : useNorthstarPhase5Store.getState().phase5Active
+                ? 'northstar_p5'
+                : useNorthstarPhase4Store.getState().phase4Active
+                  ? 'northstar_p4'
+                  : useNorthstarPhase3Store.getState().phase3Active
+                    ? 'northstar_p3'
+                    : useNorthstarPhase2Store.getState().phase2Active
+                      ? 'northstar_p2'
+                      : 'northstar_p1'
+        : 'cohort'
   );
   const [cohort, setCohort] = useState<CohortSharedState>(() => getCohortState());
   const [feedbackText, setFeedbackText] = useState('');
+
+  // Supabase Realtime cohort state
+  const [availableCohorts, setAvailableCohorts] = useState<string[]>([]);
+  const [selectedCohort, setSelectedCohort] = useState<string>('');
+  const [selectedProject, setSelectedProject] = useState<'northstar' | 'wispr'>('northstar');
+  const [remoteSnapshot, setRemoteSnapshot] = useState<InstructorCohortSnapshot | null>(null);
+  const [remoteLoading, setRemoteLoading] = useState(false);
+  const [remoteError, setRemoteError] = useState<string | null>(null);
+  const [inspectedRun, setInspectedRun] = useState<InstructorLearnerRunRow | null>(null);
 
   const p1 = useNorthstarPhase1Store();
   const p2 = useNorthstarPhase2Store();
@@ -258,8 +291,62 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
 
   useEffect(() => subscribeCohortState(setCohort), []);
 
+  useEffect(() => {
+    return subscribeAuthSession((next) => {
+      setAuth(next);
+      if (isSupabaseConfigured) {
+        setUnlocked(next.status === 'authenticated' && next.role === 'ADMIN');
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !unlocked) return;
+    let cancelled = false;
+    void fetchAvailableCohorts().then((list) => {
+      if (cancelled) return;
+      setAvailableCohorts(list);
+      if (!selectedCohort) {
+        const preferred =
+          (list.includes('Fall 2026') && 'Fall 2026') ||
+          (auth.cohort && list.includes(auth.cohort) && auth.cohort) ||
+          list[0] ||
+          'Fall 2026';
+        setSelectedCohort(preferred);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [unlocked, auth.cohort, selectedCohort]);
+
+  const reloadRemoteSnapshot = async (cohortName = selectedCohort, project = selectedProject) => {
+    if (!isSupabaseConfigured || !cohortName) return;
+    setRemoteLoading(true);
+    const res = await fetchInstructorCohortSnapshot(cohortName, project);
+    setRemoteLoading(false);
+    if (!res.ok || !res.data) {
+      setRemoteError(res.error || 'Failed to load cohort snapshot.');
+      return;
+    }
+    setRemoteError(null);
+    setRemoteSnapshot(res.data);
+  };
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !unlocked || !selectedCohort) return;
+    void reloadRemoteSnapshot(selectedCohort, selectedProject);
+    return subscribeInstructorCohort(selectedCohort, () => {
+      void reloadRemoteSnapshot(selectedCohort, selectedProject);
+    });
+  }, [unlocked, selectedCohort, selectedProject]);
+
   const handleUnlock = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSupabaseConfigured) {
+      setError('Supabase mode is active: passcodes are disabled. Sign in with an LMS ADMIN account.');
+      return;
+    }
     if (passcode.trim().toUpperCase() === INSTRUCTOR_PASSCODE) {
       setUnlocked(true);
       setError('');
@@ -267,6 +354,34 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
       setError('Invalid instructor passcode (use AIVALYTICS2026).');
     }
   };
+
+  if (isSupabaseConfigured && (!unlocked || auth.role !== 'ADMIN')) {
+    return (
+      <div className="w-full h-full bg-[#F5F7F6] text-[#17211C] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white rounded-2xl border border-red-200 shadow-xl p-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center">
+              <ShieldAlert className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-lg font-bold text-red-900">Instructor Access Restricted</h1>
+              <p className="text-xs text-[#17211C]/70">
+                Instructor Control Room requires an authenticated LMS ADMIN account.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onExit}
+            className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#064E3B] text-white text-xs font-bold cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to Simulation
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (!unlocked) {
     return (
@@ -318,7 +433,6 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
   }
 
   const learners = Object.values(cohort.learners).sort((a, b) => b.updatedAt - a.updatedAt);
-  const allMcqs = [...SEEDED_MCQS, ...cohort.customMcqs];
   const splitEntries = Object.entries(cohort.decisionSplits);
   const p1Totals = computePhase1Totals(p1);
 
@@ -1535,67 +1649,357 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
           </div>
         ) : (
           <>
-        {/* (a) Phase Lock Controls */}
-        <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              {cohort.phaseLockEnabled ? (
-                <Lock className="w-4 h-4 text-amber-600" />
-              ) : (
-                <Unlock className="w-4 h-4 text-[#064E3B]" />
-              )}
-              <h2 className="text-sm font-bold text-[#064E3B]">
-                Cohort Phase Lock ({cohort.phaseLockEnabled ? `Unlocked up to Phase ${cohort.unlockedPhase}` : 'All Phases Open'})
-              </h2>
-            </div>
+        {/* Cohort & Live Sync Toolbar */}
+        <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <span className="font-bold text-[#064E3B]">
+              {isSupabaseConfigured ? 'Supabase Realtime Cohort' : 'Local Cohort Fallback'}
+            </span>
+            {isSupabaseConfigured && (
+              <>
+                <select
+                  aria-label="Select Cohort"
+                  value={selectedCohort}
+                  onChange={(e) => setSelectedCohort(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg border border-[#064E3B]/20 bg-[#F5F7F6] font-semibold text-[#17211C]"
+                >
+                  {(availableCohorts.length > 0 ? availableCohorts : ['Fall 2026']).map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                <div className="inline-flex rounded-lg bg-[#F5F7F6] p-0.5 border border-[#064E3B]/15">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedProject('northstar')}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer ${
+                      selectedProject === 'northstar' ? 'bg-[#064E3B] text-white' : 'text-[#17211C]/70'
+                    }`}
+                  >
+                    Northstar (P1)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedProject('wispr')}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer ${
+                      selectedProject === 'wispr' ? 'bg-[#064E3B] text-white' : 'text-[#17211C]/70'
+                    }`}
+                  >
+                    Wispr (P2)
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void reloadRemoteSnapshot()}
+                  disabled={remoteLoading}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#064E3B]/20 font-semibold text-[#064E3B] hover:bg-[#F5F7F6] cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${remoteLoading ? 'animate-spin' : ''}`} />
+                  Refresh
+                </button>
+              </>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <button
               type="button"
-              onClick={() =>
-                setCohortPhaseLock(!cohort.phaseLockEnabled, cohort.unlockedPhase)
-              }
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
-                cohort.phaseLockEnabled
-                  ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                  : 'bg-[#064E3B] text-white'
-              }`}
+              onClick={() => {
+                if (isSupabaseConfigured && remoteSnapshot) {
+                  exportCsvDownload(
+                    `learners-${selectedCohort}-${selectedProject}.csv`,
+                    [
+                      'Learner',
+                      'Email',
+                      'Cohort',
+                      'Run Mode',
+                      'Status',
+                      'Phase',
+                      'Resolution Time (h)',
+                      'Price/Complaint ($)',
+                      'Margin (%)',
+                      'Budget ($)',
+                      'Days Left',
+                      'Client Trust (%)',
+                      'Team Morale (%)',
+                      'Wrong Fraud',
+                      'Updated At',
+                    ],
+                    remoteSnapshot.runs.map((r) => [
+                      r.learnerName,
+                      r.learnerEmail,
+                      r.cohort,
+                      r.runMode,
+                      r.status,
+                      r.currentPhase,
+                      r.resolutionTime,
+                      r.pricePerComplaint,
+                      r.deliveryMargin,
+                      r.budget,
+                      r.daysRemaining,
+                      r.clientTrust,
+                      r.teamMorale,
+                      r.wrongFraudDecisions,
+                      r.updatedAt,
+                    ])
+                  );
+                } else {
+                  exportCsvDownload(
+                    'learners-local-cohort.csv',
+                    ['Learner', 'Team', 'Run Mode', 'Phase', 'Trust', 'Morale', 'Budget', 'Decisions'],
+                    learners.map((l) => [
+                      l.name,
+                      l.team,
+                      l.runMode ?? 'graded',
+                      l.phaseLabel,
+                      l.trust,
+                      l.morale,
+                      l.budget,
+                      l.decisionCount,
+                    ])
+                  );
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#064E3B] text-white font-bold hover:bg-[#0F766E] cursor-pointer"
             >
-              {cohort.phaseLockEnabled ? 'Disable Phase Lock' : 'Enable Phase Lock'}
+              <Download className="w-3.5 h-3.5" />
+              Export Learners CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (isSupabaseConfigured && remoteSnapshot) {
+                  exportCsvDownload(
+                    `decisions-${selectedCohort}-${selectedProject}.csv`,
+                    [
+                      'Learner',
+                      'Email',
+                      'Run Mode',
+                      'Phase',
+                      'Decision Key',
+                      'Option Key',
+                      'Option Label',
+                      'Certification',
+                      'Type',
+                      'Timestamp',
+                    ],
+                    remoteSnapshot.decisions.map((d) => [
+                      d.learnerName,
+                      d.learnerEmail,
+                      d.runMode,
+                      d.phase,
+                      d.decisionKey,
+                      d.optionKey,
+                      d.optionLabel,
+                      d.certification,
+                      d.decisionType,
+                      d.createdAt,
+                    ])
+                  );
+                } else {
+                  const flatRows = learners.flatMap((l) =>
+                    l.decisions.map((d) => [l.name, l.team, d.phase, d.certification, d.type, d.choiceLabel, d.timestamp])
+                  );
+                  exportCsvDownload(
+                    'decisions-local-cohort.csv',
+                    ['Learner', 'Team', 'Phase', 'Certification', 'Type', 'Choice', 'Timestamp'],
+                    flatRows
+                  );
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#064E3B]/25 text-[#064E3B] font-bold hover:bg-[#F5F7F6] cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export Decisions CSV
             </button>
           </div>
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-            {[1, 2, 3, 4, 5, 6].map((p) => {
-              const isUnlocked = !cohort.phaseLockEnabled || p <= cohort.unlockedPhase;
-              return (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => setCohortPhaseLock(true, p)}
-                  className={`py-2 px-3 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
-                    isUnlocked
-                      ? 'bg-emerald-50 border-[#064E3B] text-[#064E3B]'
-                      : 'bg-[#F5F7F6] border-[#064E3B]/15 text-[#17211C]/60'
-                  }`}
-                >
-                  Unlock Phase {p}
-                </button>
-              );
-            })}
-          </div>
         </div>
+        {remoteError && (
+          <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 font-medium">
+            {remoteError}
+          </div>
+        )}
 
-        {/* (c) Learner Dashboard */}
+        {/* (a) Phase Lock Controls */}
+        {(() => {
+          const lockEnabled = isSupabaseConfigured
+            ? (remoteSnapshot?.phaseLockEnabled ?? true)
+            : cohort.phaseLockEnabled;
+          const unlockedPhaseNum = isSupabaseConfigured
+            ? (remoteSnapshot?.unlockedPhase ?? 0)
+            : cohort.unlockedPhase;
+
+          const applyPhaseLock = async (enabled: boolean, phase: number) => {
+            if (isSupabaseConfigured && selectedCohort) {
+              const res = await setRemoteCohortPhaseLock(selectedCohort, selectedProject, enabled, phase);
+              if (!res.ok) setRemoteError(res.error || 'Failed to update cohort lock.');
+              else await reloadRemoteSnapshot();
+            } else {
+              setCohortPhaseLock(enabled, phase);
+            }
+          };
+
+          return (
+            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  {lockEnabled ? (
+                    <Lock className="w-4 h-4 text-amber-600" />
+                  ) : (
+                    <Unlock className="w-4 h-4 text-[#064E3B]" />
+                  )}
+                  <h2 className="text-sm font-bold text-[#064E3B]">
+                    Cohort Phase Lock (
+                    {lockEnabled
+                      ? unlockedPhaseNum === 0
+                        ? 'All Phases Locked'
+                        : `Unlocked up to Phase ${unlockedPhaseNum}`
+                      : 'All Phases Open'}
+                    )
+                  </h2>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void applyPhaseLock(true, 0)}
+                    className="px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 text-xs font-bold cursor-pointer"
+                  >
+                    Lock All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void applyPhaseLock(!lockEnabled, unlockedPhaseNum)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
+                      lockEnabled
+                        ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                        : 'bg-[#064E3B] text-white'
+                    }`}
+                  >
+                    {lockEnabled ? 'Disable Phase Lock' : 'Enable Phase Lock'}
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+                {[1, 2, 3, 4, 5, 6, 7, 8].map((p) => {
+                  const isOpen = !lockEnabled || p <= unlockedPhaseNum;
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => void applyPhaseLock(true, p)}
+                      className={`py-2 px-2.5 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                        isOpen
+                          ? 'bg-emerald-50 border-[#064E3B] text-[#064E3B]'
+                          : 'bg-[#F5F7F6] border-[#064E3B]/15 text-[#17211C]/60'
+                      }`}
+                    >
+                      Unlock Phase {p}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* (b) Live Learner Dashboard */}
         <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-[#064E3B] flex items-center gap-2">
               <Users className="w-4 h-4 text-[#0F766E]" />
-              Live Learner Dashboard ({learners.length} active)
+              Live Learner Dashboard (
+              {isSupabaseConfigured ? (remoteSnapshot?.runs.length ?? 0) : learners.length} runs)
             </h2>
             <span className="text-[11px] text-red-700 font-semibold">
               Red highlight = Danger (Trust &lt; 50%, Morale &lt; 50%, or Wrong Fraud &gt; 0)
             </span>
           </div>
 
-          {learners.length === 0 ? (
+          {isSupabaseConfigured ? (
+            !remoteSnapshot || remoteSnapshot.runs.length === 0 ? (
+              <p className="text-xs text-[#17211C]/60">
+                No learner runs recorded yet for cohort {selectedCohort} ({selectedProject}).
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-[#064E3B]/15 text-[#17211C]/60">
+                      <th className="py-2 pr-3">Learner</th>
+                      <th className="py-2 pr-3">Run / Status</th>
+                      <th className="py-2 pr-3">Phase</th>
+                      <th className="py-2 pr-3">Res. Time</th>
+                      <th className="py-2 pr-3">Price</th>
+                      <th className="py-2 pr-3">Margin</th>
+                      <th className="py-2 pr-3">Budget</th>
+                      <th className="py-2 pr-3">Days</th>
+                      <th className="py-2 pr-3">Trust</th>
+                      <th className="py-2 pr-3">Morale</th>
+                      <th className="py-2 pr-3">Fraud Err</th>
+                      <th className="py-2">Outputs</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {remoteSnapshot.runs.map((r) => {
+                      const inDanger =
+                        r.clientTrust < 50 || r.teamMorale < 50 || r.wrongFraudDecisions > 0;
+                      const outCount = remoteSnapshot.outputsByRun[r.runId]?.length ?? 0;
+                      return (
+                        <tr
+                          key={r.runId}
+                          className={`border-b border-[#064E3B]/10 ${
+                            inDanger ? 'bg-red-50 text-red-900' : ''
+                          }`}
+                        >
+                          <td className="py-2 pr-3 font-bold">
+                            <div className="flex items-center gap-1.5">
+                              {inDanger && <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0" />}
+                              <div>
+                                <p>{r.learnerName}</p>
+                                {r.learnerEmail && (
+                                  <p className="text-[10px] font-normal opacity-70">{r.learnerEmail}</p>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-2 pr-3">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                r.runMode === 'practice'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-emerald-100 text-[#064E3B]'
+                              }`}
+                            >
+                              {r.runMode} · {r.status}
+                            </span>
+                          </td>
+                          <td className="py-2 pr-3">{r.phaseLabel}</td>
+                          <td className="py-2 pr-3 font-mono">{r.resolutionTime}h</td>
+                          <td className="py-2 pr-3 font-mono">${r.pricePerComplaint}</td>
+                          <td className="py-2 pr-3 font-mono">{r.deliveryMargin}%</td>
+                          <td className="py-2 pr-3 font-mono">${r.budget.toLocaleString('en-US')}</td>
+                          <td className="py-2 pr-3 font-mono">{r.daysRemaining}d</td>
+                          <td className="py-2 pr-3 font-mono font-bold">{r.clientTrust}%</td>
+                          <td className="py-2 pr-3 font-mono font-bold">{r.teamMorale}%</td>
+                          <td className="py-2 pr-3 font-mono font-bold">{r.wrongFraudDecisions}</td>
+                          <td className="py-2">
+                            <button
+                              type="button"
+                              onClick={() => setInspectedRun(r)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#064E3B]/10 hover:bg-[#064E3B]/20 text-[#064E3B] font-bold text-[11px] cursor-pointer"
+                            >
+                              <Eye className="w-3 h-3" />
+                              Inspect ({outCount})
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : learners.length === 0 ? (
             <p className="text-xs text-[#17211C]/60">
               No learners active yet. Open the simulation in another tab to see live updates.
             </p>
@@ -1663,13 +2067,115 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
           )}
         </div>
 
-        {/* (b) Class Split View */}
+        {/* Inspected Learner Outputs & Decisions Modal */}
+        {inspectedRun && remoteSnapshot && (
+          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl border border-[#064E3B]/20">
+              <div className="bg-[#064E3B] text-white px-5 py-4 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[11px] font-mono text-[#FFD43B] uppercase">
+                    Learner Deliverable Inspector · {inspectedRun.runMode} ({inspectedRun.status})
+                  </p>
+                  <h3 className="text-base font-bold">
+                    {inspectedRun.learnerName} · Phase {inspectedRun.currentPhase}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInspectedRun(null)}
+                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-5 overflow-y-auto space-y-4 text-xs">
+                <div className="space-y-2">
+                  <h4 className="font-bold text-[#064E3B] uppercase tracking-wider text-[11px]">
+                    Saved Outputs ({(remoteSnapshot.outputsByRun[inspectedRun.runId] ?? []).length})
+                  </h4>
+                  {(remoteSnapshot.outputsByRun[inspectedRun.runId] ?? []).length === 0 ? (
+                    <p className="text-[#17211C]/60">No phase outputs saved yet.</p>
+                  ) : (
+                    (remoteSnapshot.outputsByRun[inspectedRun.runId] ?? []).map((out) => (
+                      <div key={out.id} className="p-3 rounded-xl bg-[#F5F7F6] border border-[#064E3B]/10 space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-[#064E3B]">
+                            Phase {out.phase} · {out.outputKey}
+                          </span>
+                          <span className="text-[10px] font-mono text-[#17211C]/60">
+                            {new Date(out.updatedAt).toLocaleString()}
+                          </span>
+                        </div>
+                        <pre className="text-[11px] font-mono bg-white p-2.5 rounded-lg border border-[#064E3B]/10 overflow-x-auto max-h-56">
+                          {JSON.stringify(out.content, null, 2)}
+                        </pre>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <h4 className="font-bold text-[#064E3B] uppercase tracking-wider text-[11px]">
+                    Decision History
+                  </h4>
+                  {remoteSnapshot.decisions
+                    .filter((d) => d.runId === inspectedRun.runId)
+                    .map((d) => (
+                      <div key={d.id} className="p-2.5 rounded-lg bg-[#F5F7F6] flex items-center justify-between gap-2">
+                        <span>
+                          <strong>P{d.phase} · {d.decisionKey}:</strong> {d.optionLabel}
+                        </span>
+                        <span className="text-[10px] font-mono text-[#17211C]/60 shrink-0">
+                          {new Date(d.createdAt).toLocaleTimeString()}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* (c) Class Split View */}
         <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3">
           <h2 className="text-sm font-bold text-[#064E3B] flex items-center gap-2">
             <BarChart3 className="w-4 h-4 text-[#0F766E]" />
             Live Class Split View (% of Cohort per Decision)
           </h2>
-          {splitEntries.length === 0 ? (
+          {isSupabaseConfigured ? (
+            !remoteSnapshot || remoteSnapshot.splits.length === 0 ? (
+              <p className="text-xs text-[#17211C]/60">
+                Decision splits appear here in real time as learners submit choices in this cohort.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {Object.entries(
+                  remoteSnapshot.splits.reduce<Record<string, typeof remoteSnapshot.splits>>((acc, row) => {
+                    const groupKey = `Phase ${row.phase} · ${row.decisionKey}`;
+                    if (!acc[groupKey]) acc[groupKey] = [];
+                    acc[groupKey].push(row);
+                    return acc;
+                  }, {})
+                ).map(([groupKey, items]) => (
+                  <div key={groupKey} className="p-3 rounded-xl bg-[#F5F7F6] border border-[#064E3B]/10 space-y-2 text-xs">
+                    <p className="font-mono font-bold text-[#064E3B]">{groupKey}</p>
+                    {items.map((row) => (
+                      <div key={`${groupKey}-${row.optionKey}`} className="space-y-1">
+                        <div className="flex justify-between gap-2 text-[11px]">
+                          <span className="truncate">{row.optionLabel}</span>
+                          <span className="font-mono font-bold shrink-0">
+                            {row.pct}% ({row.voteCount}/{row.totalVotes})
+                          </span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-white overflow-hidden">
+                          <div className="h-full bg-[#0F766E]" style={{ width: `${row.pct}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )
+          ) : splitEntries.length === 0 ? (
             <p className="text-xs text-[#17211C]/60">
               Decision splits appear here in real time as learners answer in the simulation.
             </p>
@@ -1703,131 +2209,198 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
         </div>
 
         {/* Live Feedback & MCQs */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3 text-xs">
-            <h2 className="text-sm font-bold text-[#064E3B]">Broadcast Mentor Feedback</h2>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={feedbackText}
-                onChange={(e) => setFeedbackText(e.target.value)}
-                placeholder="Send live Zoom feedback to all learners..."
-                className="flex-1 px-3 py-2 rounded-xl border border-[#064E3B]/20"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  sendMentorFeedback(feedbackText);
-                  setFeedbackText('');
-                }}
-                className="px-3.5 py-2 rounded-xl bg-[#064E3B] text-white font-bold inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Send className="w-3.5 h-3.5" />
-                Send
-              </button>
-            </div>
-            <div className="space-y-2 pt-2 border-t border-[#064E3B]/10">
-              <p className="font-bold text-[#064E3B]">Push Live MCQ</p>
-              {allMcqs.map((m) => (
-                <div key={m.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#F5F7F6]">
-                  <span className="truncate font-medium">{m.question}</span>
-                  <button
-                    type="button"
-                    onClick={() => pushLiveMcq(m)}
-                    className="px-2.5 py-1 rounded bg-[#FFD43B] text-[#17211C] font-bold shrink-0 cursor-pointer"
-                  >
-                    Push
-                  </button>
-                </div>
-              ))}
-              {cohort.activeMcq && (
-                <div className="flex gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={revealLiveMcq}
-                    className="px-3 py-1.5 rounded-lg bg-[#0F766E] text-white font-bold cursor-pointer"
-                  >
-                    Reveal Answer ({cohort.responses.length} replies)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={closeLiveMcq}
-                    className="px-3 py-1.5 rounded-lg border border-[#064E3B]/20 font-semibold cursor-pointer"
-                  >
-                    Close MCQ
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
+        {(() => {
+          const liveCustomMcqs = isSupabaseConfigured
+            ? (remoteSnapshot?.customMcqs ?? [])
+            : cohort.customMcqs;
+          const liveActiveMcq = isSupabaseConfigured
+            ? (remoteSnapshot?.activeMcq ?? null)
+            : cohort.activeMcq;
+          const liveResponses = isSupabaseConfigured
+            ? (remoteSnapshot?.mcqResponses ?? [])
+            : cohort.responses;
+          const liveAllMcqs = [...SEEDED_MCQS, ...liveCustomMcqs];
 
-          <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-2.5 text-xs">
-            <h2 className="text-sm font-bold text-[#064E3B] flex items-center gap-1.5">
-              <Plus className="w-4 h-4" />
-              Create Custom Live MCQ
-            </h2>
-            <input
-              type="text"
-              value={qText}
-              onChange={(e) => setQText(e.target.value)}
-              placeholder="Question..."
-              className="w-full px-3 py-1.5 rounded-lg border border-[#064E3B]/20"
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <input value={optA} onChange={(e) => setOptA(e.target.value)} placeholder="Option A" className="px-2.5 py-1.5 rounded-lg border border-[#064E3B]/20" />
-              <input value={optB} onChange={(e) => setOptB(e.target.value)} placeholder="Option B" className="px-2.5 py-1.5 rounded-lg border border-[#064E3B]/20" />
-              <input value={optC} onChange={(e) => setOptC(e.target.value)} placeholder="Option C" className="px-2.5 py-1.5 rounded-lg border border-[#064E3B]/20" />
-              <input value={optD} onChange={(e) => setOptD(e.target.value)} placeholder="Option D" className="px-2.5 py-1.5 rounded-lg border border-[#064E3B]/20" />
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="font-semibold">Optimal:</span>
-              {(['A', 'B', 'C', 'D'] as LiveMcqOptionKey[]).map((k) => (
+          return (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3 text-xs">
+                <h2 className="text-sm font-bold text-[#064E3B]">Broadcast Mentor Feedback</h2>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={feedbackText}
+                    onChange={(e) => setFeedbackText(e.target.value)}
+                    placeholder="Send live Zoom feedback to all learners..."
+                    className="flex-1 px-3 py-2 rounded-xl border border-[#064E3B]/20"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isSupabaseConfigured && selectedCohort) {
+                        void sendRemoteMentorFeedback(selectedCohort, selectedProject, feedbackText).then(() =>
+                          reloadRemoteSnapshot()
+                        );
+                      } else {
+                        sendMentorFeedback(feedbackText);
+                      }
+                      setFeedbackText('');
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-[#064E3B] text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    Send
+                  </button>
+                </div>
+                <div className="space-y-2 pt-2 border-t border-[#064E3B]/10">
+                  <p className="font-bold text-[#064E3B]">Push Live MCQ</p>
+                  {liveAllMcqs.map((m) => (
+                    <div key={m.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#F5F7F6]">
+                      <span className="truncate font-medium">{m.question}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isSupabaseConfigured && selectedCohort) {
+                            void pushRemoteLiveMcq(selectedCohort, selectedProject, m, false).then(() =>
+                              reloadRemoteSnapshot()
+                            );
+                          } else {
+                            pushLiveMcq(m);
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded bg-[#FFD43B] text-[#17211C] font-bold shrink-0 cursor-pointer"
+                      >
+                        Push
+                      </button>
+                    </div>
+                  ))}
+                  {liveActiveMcq && (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isSupabaseConfigured && selectedCohort) {
+                              void revealRemoteLiveMcq(selectedCohort, selectedProject).then(() =>
+                                reloadRemoteSnapshot()
+                              );
+                            } else {
+                              revealLiveMcq();
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#0F766E] text-white font-bold cursor-pointer"
+                        >
+                          Reveal Answer ({liveResponses.length} replies)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isSupabaseConfigured && selectedCohort) {
+                              void closeRemoteLiveMcq(selectedCohort, selectedProject).then(() =>
+                                reloadRemoteSnapshot()
+                              );
+                            } else {
+                              closeLiveMcq();
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg border border-[#064E3B]/20 font-semibold cursor-pointer"
+                        >
+                          Close MCQ
+                        </button>
+                      </div>
+                      {liveResponses.length > 0 && (
+                        <div className="p-2.5 rounded-lg bg-[#F5F7F6] space-y-1 text-[11px]">
+                          {liveResponses.map((r) => (
+                            <div key={r.learnerId} className="flex items-center justify-between gap-2">
+                              <span className="font-semibold">
+                                {r.learnerName}: Option {r.option}
+                              </span>
+                              {r.rationale && (
+                                <span className="truncate text-[#17211C]/70">{r.rationale}</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-2.5 text-xs">
+                <h2 className="text-sm font-bold text-[#064E3B] flex items-center gap-1.5">
+                  <Plus className="w-4 h-4" />
+                  Create Custom Live MCQ
+                </h2>
+                <input
+                  type="text"
+                  value={qText}
+                  onChange={(e) => setQText(e.target.value)}
+                  placeholder="Question..."
+                  className="w-full px-3 py-1.5 rounded-lg border border-[#064E3B]/20"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input value={optA} onChange={(e) => setOptA(e.target.value)} placeholder="Option A" className="px-2.5 py-1.5 rounded-lg border border-[#064E3B]/20" />
+                  <input value={optB} onChange={(e) => setOptB(e.target.value)} placeholder="Option B" className="px-2.5 py-1.5 rounded-lg border border-[#064E3B]/20" />
+                  <input value={optC} onChange={(e) => setOptC(e.target.value)} placeholder="Option C" className="px-2.5 py-1.5 rounded-lg border border-[#064E3B]/20" />
+                  <input value={optD} onChange={(e) => setOptD(e.target.value)} placeholder="Option D" className="px-2.5 py-1.5 rounded-lg border border-[#064E3B]/20" />
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold">Optimal:</span>
+                  {(['A', 'B', 'C', 'D'] as LiveMcqOptionKey[]).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setOptimal(k)}
+                      className={`px-2 py-1 rounded font-bold cursor-pointer ${
+                        optimal === k ? 'bg-[#064E3B] text-white' : 'bg-[#F5F7F6]'
+                      }`}
+                    >
+                      {k}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  value={explanation}
+                  onChange={(e) => setExplanation(e.target.value)}
+                  placeholder="Debrief explanation..."
+                  className="w-full px-3 py-1.5 rounded-lg border border-[#064E3B]/20"
+                />
                 <button
-                  key={k}
                   type="button"
-                  onClick={() => setOptimal(k)}
-                  className={`px-2 py-1 rounded font-bold cursor-pointer ${
-                    optimal === k ? 'bg-[#064E3B] text-white' : 'bg-[#F5F7F6]'
-                  }`}
+                  onClick={() => {
+                    if (!qText.trim() || !optA.trim() || !optB.trim()) return;
+                    const mcq = {
+                      id: `custom-${Date.now()}`,
+                      question: qText.trim(),
+                      options: { A: optA, B: optB, C: optC || 'N/A', D: optD || 'N/A' },
+                      optimal,
+                      explanation: explanation || 'Mentor debrief.',
+                    };
+                    if (isSupabaseConfigured && selectedCohort) {
+                      void pushRemoteLiveMcq(selectedCohort, selectedProject, mcq, true).then(() =>
+                        reloadRemoteSnapshot()
+                      );
+                    } else {
+                      addCustomMcq(mcq);
+                      pushLiveMcq(mcq);
+                    }
+                    setQText('');
+                    setOptA('');
+                    setOptB('');
+                    setOptC('');
+                    setOptD('');
+                    setExplanation('');
+                  }}
+                  className="w-full py-2 rounded-xl bg-[#FFD43B] hover:bg-[#fcc419] text-[#17211C] font-bold cursor-pointer inline-flex items-center justify-center gap-1.5"
                 >
-                  {k}
+                  <ShieldCheck className="w-4 h-4" />
+                  Save & Push Custom MCQ Live
                 </button>
-              ))}
+              </div>
             </div>
-            <input
-              type="text"
-              value={explanation}
-              onChange={(e) => setExplanation(e.target.value)}
-              placeholder="Debrief explanation..."
-              className="w-full px-3 py-1.5 rounded-lg border border-[#064E3B]/20"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                if (!qText.trim() || !optA.trim() || !optB.trim()) return;
-                const mcq = {
-                  id: `custom-${Date.now()}`,
-                  question: qText.trim(),
-                  options: { A: optA, B: optB, C: optC || 'N/A', D: optD || 'N/A' },
-                  optimal,
-                  explanation: explanation || 'Mentor debrief.',
-                };
-                addCustomMcq(mcq);
-                pushLiveMcq(mcq);
-                setQText('');
-                setOptA('');
-                setOptB('');
-                setOptC('');
-                setOptD('');
-                setExplanation('');
-              }}
-              className="w-full py-2 rounded-xl bg-[#FFD43B] hover:bg-[#fcc419] text-[#17211C] font-bold cursor-pointer inline-flex items-center justify-center gap-1.5"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              Save & Push Custom MCQ Live
-            </button>
-          </div>
-        </div>
+          );
+        })()}
           </>
         )}
       </div>
