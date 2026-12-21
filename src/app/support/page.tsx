@@ -22,7 +22,6 @@ import {
   Send,
   Sparkles,
   RefreshCw,
-  AlertTriangle,
   XCircle,
   Check,
 } from 'lucide-react';

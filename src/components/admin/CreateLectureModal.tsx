@@ -6,7 +6,6 @@ import {
   Clock,
   Calendar,
   User,
-  Sparkles,
   Link as LinkIcon,
   X,
   Radio,

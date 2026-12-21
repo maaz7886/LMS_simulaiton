@@ -1100,7 +1100,7 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                         <button
                           type="button"
                           aria-label={`Delete note ${n.source}`}
-                          onClick={() => (p1 as any).removeNote?.(n.id)}
+                          onClick={() => p1.removeNote(n.id)}
                           className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0 transition-colors"
                           title="Delete note"
                         >

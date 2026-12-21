@@ -44,7 +44,6 @@ export const CsvQuizUploadModal: React.FC<CsvQuizUploadModalProps> = ({
   const [courseCode, setCourseCode] = useState('ANPM-101');
   const [timeLimitMinutes, setTimeLimitMinutes] = useState(15);
   const [passingPercentage, setPassingPercentage] = useState(70);
-  const [description, setDescription] = useState('');
 
   // CSV Parsing State
   const [csvContent, setCsvContent] = useState('');
@@ -186,7 +185,7 @@ export const CsvQuizUploadModal: React.FC<CsvQuizUploadModalProps> = ({
       courseName,
       timeLimitMinutes: Number(timeLimitMinutes),
       passingPercentage: Number(passingPercentage),
-      description: description.trim(),
+      description: '',
       csvContent,
     });
 

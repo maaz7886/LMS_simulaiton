@@ -7,12 +7,9 @@ import {
   Upload,
   FileSpreadsheet,
   Download,
-  AlertCircle,
   CheckCircle2,
   X,
   UserPlus,
-  Users,
-  Key,
 } from 'lucide-react';
 
 interface CsvUserImportModalProps {

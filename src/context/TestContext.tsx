@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { Quiz, QuizQuestion, StudentQuizAttempt, QuizStats } from '@/types';
-import { initialQuizzes, initialQuizAttempts } from '@/data/quizMockData';
+import { initialQuizzes } from '@/data/quizMockData';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase/client';
 
 interface CreateQuizFromCsvParams {

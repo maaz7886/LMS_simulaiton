@@ -7,26 +7,20 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/context/AuthContext';
 import { useAttendance } from '@/context/AttendanceContext';
 import { AdminAttendanceModal } from '@/components/admin/AdminAttendanceModal';
-import { SessionItem, AttendanceStatus } from '@/types';
+import { SessionItem } from '@/types';
 import { useEnrollment } from '@/context/EnrollmentContext';
 import {
   UserCheck,
   Calendar,
   Clock,
-  Video,
   ExternalLink,
   Plus,
   Search,
-  Filter,
   Users,
   CheckCircle2,
-  XCircle,
-  AlertCircle,
   AlertTriangle,
   TrendingUp,
   Award,
-  BookOpen,
-  ChevronRight,
   ShieldCheck,
   X,
   Eye,
@@ -39,7 +33,6 @@ export default function AttendancePage() {
   const {
     sessions,
     attendances,
-    addSession,
     createLecture,
     deleteSession,
     getSessionAttendance,
@@ -129,10 +122,9 @@ export default function AttendancePage() {
   // New Event Schedule Form State
   const [newTitle, setNewTitle] = useState('');
   const [newCourse, setNewCourse] = useState('AI-Native Project Management');
-  const [newType, setNewType] = useState<'LIVE' | 'RECORDING'>('LIVE');
   const [newDate, setNewDate] = useState('Today');
   const [newTime, setNewTime] = useState('11:00 AM - 12:30 PM');
-  const [newInstructor, setNewInstructor] = useState('Admin Faculty');
+  const [newInstructor] = useState('Admin Faculty');
   const [newMeetingUrl, setNewMeetingUrl] = useState('https://meet.google.com/jye-igap-skb');
 
   const showToast = (msg: string) => {

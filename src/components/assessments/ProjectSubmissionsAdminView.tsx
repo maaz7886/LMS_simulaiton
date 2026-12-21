@@ -3,7 +3,6 @@
 import React, { useState } from 'react';
 import { useProjectSubmissions } from '@/context/ProjectSubmissionsContext';
 import {
-  ProjectModule,
   ProjectSubpart,
   StudentProjectSubmission,
   SubmissionReviewStatus,
@@ -11,7 +10,6 @@ import {
 } from '@/types';
 import {
   FolderKanban,
-  FileCheck,
   Plus,
   Users,
   Clock,
@@ -20,16 +18,12 @@ import {
   Award,
   MessageSquare,
   Search,
-  Filter,
   ExternalLink,
   FileText,
   Trash2,
   Calendar,
   Layers,
   X,
-  Send,
-  Edit2,
-  ChevronRight,
 } from 'lucide-react';
 import { isSafeUrl } from '@/lib/videoUtils';
 

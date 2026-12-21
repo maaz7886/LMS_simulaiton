@@ -11,7 +11,6 @@ import {
 } from '@/types';
 import {
   initialProjectModules,
-  initialProjectSubmissions,
 } from '@/data/projectSubmissionsData';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase/client';
 

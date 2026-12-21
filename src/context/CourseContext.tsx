@@ -75,11 +75,9 @@ interface CourseContextType {
 const CourseContext = createContext<CourseContextType | undefined>(undefined);
 
 const MODULES_STORAGE_KEY = 'aivalytics_lms_curriculum_modules_v3';
-const COMPLETED_LESSONS_STORAGE_KEY = 'aivalytics_lms_completed_lessons_v3';
 
 export const CourseProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
-  const [courses, setCourses] = useState<Course[]>(flagshipCoursesList);
   const [modules, setModules] = useState<CurriculumModule[]>(initialCurriculumModules);
 
   // Hydrate cached modules from localStorage on client mount

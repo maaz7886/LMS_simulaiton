@@ -7,11 +7,9 @@ import { useProjectSubmissions } from '@/context/ProjectSubmissionsContext';
 import {
   ProjectModule,
   ProjectSubpart,
-  StudentProjectSubmission,
   SubmittedFile,
 } from '@/types';
 import {
-  FolderKanban,
   FileText,
   Upload,
   Link as LinkIcon,
@@ -24,10 +22,7 @@ import {
   ExternalLink,
   MessageSquare,
   Sparkles,
-  FileCode,
-  File,
   X,
-  Plus,
   RefreshCw,
   Send,
 } from 'lucide-react';

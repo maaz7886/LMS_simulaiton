@@ -452,7 +452,6 @@ export const SupportTicketProvider: React.FC<{ children: React.ReactNode }> = ({
     if (!user) return [];
     const email = user.email?.toLowerCase().trim();
     const uid = user.id?.toLowerCase().trim();
-    const uname = user.name?.toLowerCase().trim();
 
     return tickets.filter((t) => {
       const tEmail = t.studentEmail?.toLowerCase().trim();

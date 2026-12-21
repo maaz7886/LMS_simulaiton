@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useCourses } from '@/context/CourseContext';
 import { CurriculumModule, CourseSubmodule } from '@/types';
-import { toYouTubeEmbedUrl, getVideoEmbedInfo, isYouTubeUrl } from '@/lib/videoUtils';
+import { toYouTubeEmbedUrl, getVideoEmbedInfo } from '@/lib/videoUtils';
 import Link from 'next/link';
 import {
   Layers,
@@ -13,15 +13,9 @@ import {
   CheckCircle2,
   Clock,
   Video,
-  FileText,
-  Award,
   Sparkles,
-  ExternalLink,
-  BookOpen,
-  ArrowRight,
   X,
   Play,
-  Save,
   Check,
 } from 'lucide-react';
 

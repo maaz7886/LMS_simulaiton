@@ -1,4 +1,4 @@
-import { Course, CurriculumModule, CourseSubmodule } from '@/types';
+import { Course, CurriculumModule } from '@/types';
 
 export const initialCurriculumModules: CurriculumModule[] = [
   {

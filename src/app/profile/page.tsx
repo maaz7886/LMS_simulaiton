@@ -1,14 +1,12 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/context/AuthContext';
 import { useAttendance } from '@/context/AttendanceContext';
 import { useCourses } from '@/context/CourseContext';
 import { useEnrollment } from '@/context/EnrollmentContext';
-import { mockCertificates } from '@/data/mockData';
 import { CertificateItem } from '@/types';
 import { CertificateModal } from '@/components/profile/CertificateModal';
 import { EditProfileModal } from '@/components/profile/EditProfileModal';
@@ -43,7 +41,6 @@ export default function ProfilePage() {
     isLessonCompleted,
   } = useCourses();
   const { students } = useEnrollment();
-  const router = useRouter();
 
   const isAdmin = user?.role === 'admin';
 

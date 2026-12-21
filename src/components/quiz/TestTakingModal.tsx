@@ -14,8 +14,6 @@ import {
   ArrowLeft,
   Flag,
   Award,
-  ChevronRight,
-  RotateCcw,
   X,
 } from 'lucide-react';
 
@@ -69,7 +67,7 @@ export const TestTakingModal: React.FC<TestTakingModalProps> = ({
         setSecondsRemaining((prev) => {
           if (prev <= 1) {
             clearInterval(timerRef.current!);
-            handleFinalSubmit(true); // Auto submit on timer expiry
+            handleFinalSubmit(); // Auto submit on timer expiry
             return 0;
           }
           return prev - 1;
@@ -114,7 +112,7 @@ export const TestTakingModal: React.FC<TestTakingModalProps> = ({
     }));
   };
 
-  const handleFinalSubmit = async (isTimeExpiry: boolean = false) => {
+  const handleFinalSubmit = async () => {
     if (timerRef.current) clearInterval(timerRef.current);
 
     // Calculate score
@@ -450,7 +448,7 @@ export const TestTakingModal: React.FC<TestTakingModalProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleFinalSubmit(false)}
+                      onClick={() => handleFinalSubmit()}
                       id="confirm-submit-quiz-btn"
                       className="h-9 px-4 rounded-[var(--radius-control)] text-xs font-semibold text-brand-dark bg-brand-mint hover:bg-brand-mint-hover cursor-pointer"
                     >

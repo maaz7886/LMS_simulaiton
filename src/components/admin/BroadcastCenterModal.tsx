@@ -6,7 +6,6 @@ import { supabase } from '@/lib/supabase/client';
 import {
   BellRing,
   Send,
-  Users,
   Filter,
   AlertTriangle,
   Info,

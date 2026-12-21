@@ -9,11 +9,8 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
-  Calendar,
-  Sparkles,
   Users,
   Check,
-  AlertCircle,
   Save,
   Trash2,
 } from 'lucide-react';
