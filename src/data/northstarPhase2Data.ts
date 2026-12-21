@@ -636,5 +636,5 @@ export const SAMPLE_APPROVED_CHARTER = {
     'Phase 2 covers initiation only; core banking systems will not be rebuilt; banking regulations and SOP-FRD-901 remain fixed constraints.',
   timelineMilestones:
     'Week 1: Phase 2 Initiation & Charter Approval; Week 2: Technical Feasibility & Model Evaluation (Phase 3); Week 3–4: Pilot Scope Proposal for Renewal.',
-  sponsorAndPm: 'Sponsor: Northstar Bank Leadership & Ravi Menon (Delivery Head) · PM: Maaz Patel (Sahyadri Tech)',
+  sponsorAndPm: 'Sponsor: Northstar Bank Leadership & Ravi Menon (Delivery Head) · PM: PM Learner (Sahyadri Tech)',
 };

@@ -25,7 +25,6 @@ import {
 import {
   DocumentId,
   McqOptionKey,
-  PHASE1_CERTIFICATIONS,
   PHASE1_DECISIONS,
   PHASE1_DOCUMENTS,
   PHASE1_MCQS,
@@ -36,6 +35,7 @@ import {
   TicketId,
   WorkflowStepIndex,
 } from '../data/northstarPhase1Data';
+import { isCohortPhaseUnlocked } from '../store/cohortSync';
 import {
   computePhase1Totals,
   useNorthstarPhase1Store,
@@ -111,7 +111,7 @@ export const NorthstarPhase1Overlay: React.FC = () => {
   const phase3Active = useNorthstarPhase3Store((s) => s.phase3Active);
   const phase4Active = useNorthstarPhase4Store((s) => s.phase4Active);
   const phase5Active = useNorthstarPhase5Store((s) => s.phase5Active);
-  const learnerName = useSimulationStore((s) => s.playerCustomization.displayName) || 'Maaz Patel';
+  const learnerName = useSimulationStore((s) => s.playerCustomization.displayName) || 'PM Learner';
   const interactWithCharacter = useSimulationStore((s) => s.interactWithCharacter);
   const walkToPoint = useSimulationStore((s) => s.walkToPoint);
 
@@ -222,17 +222,35 @@ export const NorthstarPhase1Overlay: React.FC = () => {
           <NotebookPen className="w-3.5 h-3.5 text-[#0F766E]" />
           Notes ({p1.notes.length})
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            p1.closeDrawer();
-            useNorthstarPhase2Store.getState().enterPhase2();
-          }}
-          className="px-3 py-1.5 rounded-xl bg-[#064E3B] text-[#FFD43B] text-xs font-bold flex items-center gap-1 cursor-pointer"
-        >
-          Go to Phase 2
-          <ArrowRight className="w-3.5 h-3.5" />
-        </button>
+        {(() => {
+          const canEnterPhase2 = p1.unlockedScenes.includes(7) && isCohortPhaseUnlocked(2);
+          return (
+            <button
+              type="button"
+              disabled={!canEnterPhase2}
+              title={
+                !p1.unlockedScenes.includes(7)
+                  ? 'Complete Scene 07 (Phase 1 Scorecard) to unlock Phase 2'
+                  : !isCohortPhaseUnlocked(2)
+                  ? 'Waiting for your instructor to unlock Phase 2'
+                  : 'Go to Phase 2'
+              }
+              onClick={() => {
+                if (!canEnterPhase2) return;
+                p1.closeDrawer();
+                useNorthstarPhase2Store.getState().enterPhase2();
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 ${
+                canEnterPhase2
+                  ? 'bg-[#064E3B] text-[#FFD43B] cursor-pointer'
+                  : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+              }`}
+            >
+              Go to Phase 2
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          );
+        })()}
       </div>
 
       {/* Scene 01 Assignment Notification Banner (until accepted) */}
@@ -912,16 +930,27 @@ export const NorthstarPhase1Overlay: React.FC = () => {
 
               {/* SCENE 06: RAVI DEBRIEF */}
               {p1.activeDrawer === 'ravi_debrief' && (() => {
-                const allDone = PHASE1_DECISIONS.every((d) => Boolean(p1.decisionAnswers[d.id]));
+                const allDone = PHASE1_DECISIONS.every((d) =>
+                  Boolean(p1.decisionAnswers[d.id]?.isCorrectLatest)
+                );
                 return (
                   <div className="space-y-4">
                     {PHASE1_DECISIONS.map((dec) => {
                       const ans = p1.decisionAnswers[dec.id];
+                      const ok = Boolean(ans?.isCorrectLatest);
                       return (
                         <div key={dec.id} className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
-                          <div className="flex justify-between text-[10px] font-mono font-bold text-[#0F766E]">
+                          <div className="flex justify-between items-center text-[10px] font-mono font-bold text-[#0F766E]">
                             <span>{dec.title} · {dec.points} pts</span>
-                            {ans && <span>{ans.isCorrectLatest ? 'Aligned' : 'Review'}</span>}
+                            {ans && (
+                              <span
+                                className={`px-2 py-0.5 rounded-full ${
+                                  ok ? 'bg-emerald-100 text-[#064E3B]' : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                {ok ? 'Aligned' : 'Revise'}
+                              </span>
+                            )}
                           </div>
                           <p className="text-xs font-bold text-slate-900">{dec.prompt}</p>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -932,7 +961,7 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                                 onClick={() => p1.submitDecision(dec.id, key, justifications[dec.id])}
                                 className={`text-left p-2.5 rounded-lg border text-xs cursor-pointer ${
                                   ans?.latestAttempt === key
-                                    ? ans.isCorrectLatest
+                                    ? ok
                                       ? 'bg-emerald-50 border-[#064E3B] text-[#064E3B] font-semibold'
                                       : 'bg-amber-50 border-amber-400 text-amber-950 font-semibold'
                                     : 'bg-white border-slate-200'
@@ -954,20 +983,25 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                             className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
                           />
                           {ans && (
-                            <p className="text-[11px] text-slate-700">
-                              {ans.isCorrectLatest ? dec.feedback : dec.incorrectFeedback}
+                            <p className={`text-[11px] font-medium ${ok ? 'text-[#064E3B]' : 'text-amber-800'}`}>
+                              {ok ? dec.feedback : dec.incorrectFeedback}
                             </p>
                           )}
                         </div>
                       );
                     })}
-                    <div className="flex justify-end pt-2 border-t border-slate-200">
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200">
+                      <span className="text-xs text-slate-500">
+                        {allDone
+                          ? 'All 3 executive decisions aligned. Ready to generate scorecard.'
+                          : 'Select and align all 3 managerial decisions to unlock Scene 07.'}
+                      </span>
                       <button
                         type="button"
                         disabled={!allDone}
                         onClick={p1.completePhase1}
                         className={`px-6 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 ${
-                          allDone ? 'bg-[#FFD43B] text-slate-900 cursor-pointer' : 'bg-slate-100 text-slate-400'
+                          allDone ? 'bg-[#FFD43B] text-slate-900 cursor-pointer' : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                         }`}
                       >
                         <CheckCircle2 className="w-4 h-4" />
@@ -1018,12 +1052,18 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {PHASE1_CERTIFICATIONS.map((c) => (
+                    {totals.certifications.map((c) => (
                       <div key={c.id} className="border border-slate-200 rounded-xl p-3 text-xs">
                         <div className="flex items-center justify-between font-bold">
                           <span>{c.name}</span>
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-[#064E3B] text-[10px]">
-                            {totals.total >= 60 ? 'Demonstrated' : 'Developing'}
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] ${
+                              c.status === 'Demonstrated'
+                                ? 'bg-emerald-100 text-[#064E3B]'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {c.status}
                           </span>
                         </div>
                         <p className="text-slate-600 mt-1">{c.focus}</p>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -36,11 +36,12 @@ import {
   Phase2McqOptionKey,
 } from '../data/northstarPhase2Data';
 import { PHASE1_PROCESS_MAP_ROWS } from '../data/northstarPhase1Data';
-import { useNorthstarPhase1Store } from '../store/useNorthstarPhase1Store';
 import {
   computePhase2Totals,
+  getPhase1ContinuitySummary,
   useNorthstarPhase2Store,
 } from '../store/useNorthstarPhase2Store';
+import { isCohortPhaseUnlocked, subscribeCohortState } from '../store/cohortSync';
 import { useNorthstarPhase3Store } from '../store/useNorthstarPhase3Store';
 import { useNorthstarPhase4Store } from '../store/useNorthstarPhase4Store';
 import { useNorthstarPhase5Store } from '../store/useNorthstarPhase5Store';
@@ -112,13 +113,13 @@ const Phase2McqCard: React.FC<{ q: Phase2Mcq }> = ({ q }) => {
 export const NorthstarPhase2Overlay: React.FC = () => {
   const activeProject = useSimulationStore((s) => s.activeProject);
   const learnerName =
-    useSimulationStore((s) => s.playerCustomization.displayName) || 'Maaz Patel';
+    useSimulationStore((s) => s.playerCustomization.displayName) || 'PM Learner';
   const interactWithCharacter = useSimulationStore((s) => s.interactWithCharacter);
   const walkToPoint = useSimulationStore((s) => s.walkToPoint);
 
-  const p1 = useNorthstarPhase1Store();
   const p2 = useNorthstarPhase2Store();
   const p3Active = useNorthstarPhase3Store((s) => s.phase3Active);
+  const p3StoreLocked = useNorthstarPhase3Store((s) => s.phase3Locked);
   const p4Active = useNorthstarPhase4Store((s) => s.phase4Active);
   const p5Active = useNorthstarPhase5Store((s) => s.phase5Active);
   const totals = computePhase2Totals(p2);
@@ -127,8 +128,22 @@ export const NorthstarPhase2Overlay: React.FC = () => {
   const [newNote, setNewNote] = useState('');
   const [notesTab, setNotesTab] = useState<'p2_notes' | 'p1_ref'>('p2_notes');
   const [previewCharter, setPreviewCharter] = useState(false);
+  const [, setCohortTick] = useState(0);
+
+  useEffect(() => subscribeCohortState(() => setCohortTick((v) => v + 1)), []);
 
   if (activeProject !== 'northstar' || !p2.phase2Active || p3Active || p4Active || p5Active) return null;
+
+  const p1Continuity = p2.phase1Continuity ?? getPhase1ContinuitySummary();
+  const phase3CohortUnlocked = isCohortPhaseUnlocked(3);
+  const p3LockedByInstructor = p2.phase3Locked || p3StoreLocked || !phase3CohortUnlocked;
+  const canEnterPhase3 =
+    p2.unlockedScenes.includes(7) &&
+    Boolean(p2.charterRubric?.approved) &&
+    !p3LockedByInstructor;
+  const phase3BlockReason = !p2.unlockedScenes.includes(7) || !p2.charterRubric?.approved
+    ? 'Complete and approve your Project Charter (Scene 07) to unlock Phase 3'
+    : 'Waiting for your instructor to unlock Phase 3';
 
   const toast = (msg: string) => {
     setSavedToast(msg);
@@ -214,11 +229,18 @@ export const NorthstarPhase2Overlay: React.FC = () => {
         </button>
         <button
           type="button"
+          disabled={!canEnterPhase3}
+          title={canEnterPhase3 ? 'Go to Phase 3' : phase3BlockReason}
           onClick={() => {
+            if (!canEnterPhase3) return;
             p2.closeDrawer();
             useNorthstarPhase3Store.getState().enterPhase3();
           }}
-          className="px-3 py-1 rounded-lg bg-[#064E3B] text-[#FFD43B] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+          className={`px-3 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 ${
+            canEnterPhase3
+              ? 'bg-[#064E3B] text-[#FFD43B] cursor-pointer'
+              : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+          }`}
         >
           Go to Phase 3
           <ArrowRight className="w-3 h-3" />
@@ -777,8 +799,14 @@ export const NorthstarPhase2Overlay: React.FC = () => {
                 const allScopeClassified = PHASE2_SCOPE_ITEMS.every(
                   (it) => Boolean(p2.scopeClassifications[it.id])
                 );
+                const recommendedGoalCount = PHASE2_GOAL_OPTIONS.filter(
+                  (g) => g.recommended && p2.selectedGoalIds.includes(g.id)
+                ).length;
+                const hasTrapGoalSelected = PHASE2_GOAL_OPTIONS.some(
+                  (g) => !g.recommended && p2.selectedGoalIds.includes(g.id)
+                );
                 const ready =
-                  p2.selectedGoalIds.length >= 2 &&
+                  recommendedGoalCount >= 2 &&
                   allScopeClassified &&
                   p2.selectedMetricIds.length >= 3 &&
                   Boolean(p2.mcqAnswers.p2_mcq5?.isCorrectLatest) &&
@@ -808,11 +836,20 @@ export const NorthstarPhase2Overlay: React.FC = () => {
                               }`}
                             >
                               <span>{g.text}</span>
-                              {picked && !g.recommended && <span className="text-[10px]">Trap</span>}
+                              {picked && !g.recommended && (
+                                <span className="px-1.5 py-0.5 rounded bg-rose-200 text-rose-900 text-[10px] font-bold shrink-0">
+                                  Trap
+                                </span>
+                              )}
                             </button>
                           );
                         })}
                       </div>
+                      {hasTrapGoalSelected && (
+                        <p className="text-[11px] font-medium text-rose-800">
+                          Trap goal selected: replacing all analysts or bypassing compliance violates client trust and regulatory gates. Deselect trap goals and pick at least 2 recommended goals.
+                        </p>
+                      )}
                     </div>
 
                     {/* Activity 2: Scope Classification */}
@@ -950,7 +987,9 @@ export const NorthstarPhase2Overlay: React.FC = () => {
               {p2.activeDrawer === 'charter_builder' && (() => {
                 const c = p2.charter;
                 const applySelections = () => {
-                  const goalsText = PHASE2_GOAL_OPTIONS.filter((g) => p2.selectedGoalIds.includes(g.id))
+                  const goalsText = PHASE2_GOAL_OPTIONS.filter(
+                    (g) => g.recommended && p2.selectedGoalIds.includes(g.id)
+                  )
                     .map((g) => g.text)
                     .join(' ');
                   const inScopeText = PHASE2_SCOPE_ITEMS.filter(
@@ -975,6 +1014,9 @@ export const NorthstarPhase2Overlay: React.FC = () => {
                   if (inScopeText && !c.inScope) p2.updateCharterField('inScope', inScopeText);
                   if (outScopeText && !c.outOfScope) p2.updateCharterField('outOfScope', outScopeText);
                   if (metricsText && !c.successMetrics) p2.updateCharterField('successMetrics', metricsText);
+                  if (c.sponsorAndPm.includes('PM Learner') && learnerName !== 'PM Learner') {
+                    p2.updateCharterField('sponsorAndPm', c.sponsorAndPm.replace('PM Learner', learnerName));
+                  }
                   toast('Synced your Scene 04–05 selections');
                 };
 
@@ -1324,17 +1366,53 @@ export const NorthstarPhase2Overlay: React.FC = () => {
                     ))}
                   </div>
 
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-[#064E3B] flex items-center gap-1.5">
+                        <BookOpen className="w-3.5 h-3.5" />
+                        Phase 1 Continuity Reference (Carried Forward from Phase 1)
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-500">
+                        {p1Continuity.processMapSubmitted
+                          ? `Submitted As-Is Map (${p1Continuity.processMapScore}/40)`
+                          : 'Phase 1 Map Not Submitted'}
+                        {' · '}Docs {p1Continuity.reviewedDocsCount}/3 · Notes {p1Continuity.notes.length}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-slate-700">
+                      {PHASE1_PROCESS_MAP_ROWS.map((r) => {
+                        const cell = p1Continuity.processMap[r.key];
+                        return (
+                          <div key={r.key} className="bg-white border border-slate-200 rounded-lg p-2">
+                            <p className="font-semibold text-slate-900">{r.label}</p>
+                            <p>Task: {cell?.exactTask || 'Not mapped'}</p>
+                            <p className="text-slate-500">Bottleneck: {cell?.bottlenecks || '—'}</p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
                     <button
                       type="button"
+                      disabled={!canEnterPhase3}
+                      title={canEnterPhase3 ? 'Start Phase 3 — AI Feasibility & Discovery' : phase3BlockReason}
                       onClick={() => {
+                        if (!canEnterPhase3) return;
                         p2.closeDrawer();
                         useNorthstarPhase3Store.getState().enterPhase3();
                       }}
-                      className="px-4 py-2 rounded-xl bg-[#064E3B] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                      className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 ${
+                        canEnterPhase3
+                          ? 'bg-[#064E3B] text-white cursor-pointer'
+                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                      }`}
                     >
                       <ArrowRight className="w-4 h-4 text-[#FFD43B]" />
-                      Start Phase 3 — AI Feasibility &amp; Discovery
+                      {p3LockedByInstructor
+                        ? 'Phase 3 Locked by Instructor'
+                        : 'Start Phase 3 — AI Feasibility & Discovery'}
                     </button>
                     <div className="flex flex-wrap gap-2">
                       <button
@@ -1440,25 +1518,30 @@ export const NorthstarPhase2Overlay: React.FC = () => {
                         ))}
                       </div>
                       <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
-                        <p className="font-bold text-[#064E3B]">Phase 1 As-Is Process Map Snapshot</p>
+                        <p className="font-bold text-[#064E3B]">
+                          Phase 1 As-Is Process Map Snapshot{' '}
+                          <span className="text-[11px] font-normal text-slate-500">
+                            ({p1Continuity.processMapSubmitted ? `Submitted · ${p1Continuity.processMapScore}/40` : 'Not yet submitted'})
+                          </span>
+                        </p>
                         {PHASE1_PROCESS_MAP_ROWS.map((r) => {
-                          const cell = p1.processMap[r.key];
+                          const cell = p1Continuity.processMap[r.key];
                           return (
                             <p key={r.key}>
-                              <strong>{r.label}:</strong> {cell.exactTask || 'Not mapped'} | Bottleneck:{' '}
-                              {cell.bottlenecks || '—'}
+                              <strong>{r.label}:</strong> {cell?.exactTask || 'Not mapped'} | Bottleneck:{' '}
+                              {cell?.bottlenecks || '—'}
                             </p>
                           );
                         })}
                       </div>
                       <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1">
                         <p className="font-bold text-[#064E3B]">
-                          Phase 1 Investigation Notes ({p1.notes.length})
+                          Phase 1 Investigation Notes ({p1Continuity.notes.length})
                         </p>
-                        {p1.notes.length === 0 ? (
+                        {p1Continuity.notes.length === 0 ? (
                           <p className="text-slate-500">No Phase 1 notes recorded.</p>
                         ) : (
-                          p1.notes.map((n) => (
+                          p1Continuity.notes.map((n) => (
                             <p key={n.id}>
                               • <strong>[{n.source}]</strong> {n.text}
                             </p>

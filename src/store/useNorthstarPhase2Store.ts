@@ -1,9 +1,17 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { simZustandStorage } from './simStorage';
+import { isSupabaseConfigured } from '../lib/supabaseClient';
+import {
+  ProcessRowCellValues,
+  ProcessRowKey,
+} from '../data/northstarPhase1Data';
+import { Phase1Note, useNorthstarPhase1Store } from './useNorthstarPhase1Store';
 import {
   PHASE2_DECISIONS,
+  PHASE2_GOAL_OPTIONS,
   PHASE2_MCQS,
+  PHASE2_SCOPE_ITEMS,
   PHASE2_STAKEHOLDERS,
   Phase2McqOptionKey,
   Phase2StakeholderId,
@@ -53,6 +61,52 @@ export interface ProjectCharterData {
   timelineMilestones: string;
   sponsorAndPm: string;
   approvalStatus: 'Draft' | 'Submitted for Review' | 'Revision Requested' | 'Approved';
+}
+
+export interface Phase1ContinuitySummary {
+  processMapSubmitted: boolean;
+  processMapScore: number;
+  skippedShadowingPenaltyApplied: boolean;
+  reviewedDocsCount: number;
+  processMap: Record<ProcessRowKey, ProcessRowCellValues>;
+  notes: Phase1Note[];
+}
+
+export function getPhase1ContinuitySummary(): Phase1ContinuitySummary {
+  const live = useNorthstarPhase1Store.getState();
+  const hasLiveProgress =
+    live.processMapSubmitted || live.reviewedDocs.length > 0 || live.notes.length > 0;
+
+  if (!hasLiveProgress && !isSupabaseConfigured && typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem('northstar-3d-phase1-v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { state?: Partial<ReturnType<typeof useNorthstarPhase1Store.getState>> };
+        const st = parsed?.state;
+        if (st && st.processMap) {
+          return {
+            processMapSubmitted: Boolean(st.processMapSubmitted),
+            processMapScore: typeof st.processMapScore === 'number' ? st.processMapScore : 0,
+            skippedShadowingPenaltyApplied: Boolean(st.skippedShadowingPenaltyApplied),
+            reviewedDocsCount: Array.isArray(st.reviewedDocs) ? st.reviewedDocs.length : 0,
+            processMap: st.processMap as Record<ProcessRowKey, ProcessRowCellValues>,
+            notes: Array.isArray(st.notes) ? st.notes : [],
+          };
+        }
+      }
+    } catch {
+      // Ignore malformed storage and fall back to live store state
+    }
+  }
+
+  return {
+    processMapSubmitted: live.processMapSubmitted,
+    processMapScore: live.processMapScore,
+    skippedShadowingPenaltyApplied: live.skippedShadowingPenaltyApplied,
+    reviewedDocsCount: live.reviewedDocs.length,
+    processMap: live.processMap,
+    notes: live.notes,
+  };
 }
 
 export interface CharterRubricResult {
@@ -195,8 +249,10 @@ export interface NorthstarPhase2State {
   charter: ProjectCharterData;
   charterSubmitted: boolean;
   charterRubric: CharterRubricResult | null;
+  phase1Continuity: Phase1ContinuitySummary | null;
 
   enterPhase2: () => void;
+  syncPhase1Continuity: () => Phase1ContinuitySummary;
   exitToPhase1: () => void;
   togglePhase2Pause: () => void;
   openDrawer: (drawer: Phase2DrawerMode, stakeholderId?: Phase2StakeholderId) => void;
@@ -290,9 +346,63 @@ const EMPTY_CHARTER: ProjectCharterData = {
   highLevelRisks: '',
   assumptionsConstraints: '',
   timelineMilestones: '',
-  sponsorAndPm: 'Sponsor: Northstar Bank & Ravi Menon · PM: Maaz Patel (Sahyadri Tech)',
+  sponsorAndPm: 'Sponsor: Northstar Bank & Ravi Menon · PM: PM Learner (Sahyadri Tech)',
   approvalStatus: 'Draft',
 };
+
+function computeSequentialUnlockedScenes(s: {
+  mcqAnswers: Record<string, Phase2Attempt>;
+  decisionAnswers: Record<string, Phase2Attempt>;
+  interviewedQuestions: Record<string, boolean>;
+  selectedProblemOption: Phase2McqOptionKey | null;
+  selectedGoalIds: string[];
+  scopeClassifications: Record<string, 'in_scope' | 'out_of_scope'>;
+  selectedMetricIds: string[];
+  charterSubmitted: boolean;
+  charterRubric: CharterRubricResult | null;
+}): Phase2Scene[] {
+  const unlocked: Phase2Scene[] = [1];
+  const g1 = Boolean(s.mcqAnswers.p2_mcq1?.isCorrectLatest);
+  if (!g1) return unlocked;
+  unlocked.push(2);
+
+  const g2 =
+    Boolean(s.mcqAnswers.p2_mcq2?.isCorrectLatest) &&
+    Boolean(s.decisionAnswers.p2_dec1?.isCorrectLatest);
+  if (!g2) return unlocked;
+  unlocked.push(3);
+
+  const allStakeholdersInterviewed = PHASE2_STAKEHOLDERS.every((st) =>
+    st.questions.some((q) => Boolean(s.interviewedQuestions[`${st.id}_${q.id}`]))
+  );
+  const g3 = allStakeholdersInterviewed && Boolean(s.mcqAnswers.p2_mcq3?.isCorrectLatest);
+  if (!g3) return unlocked;
+  unlocked.push(4);
+
+  const g4 =
+    s.selectedProblemOption === 'C' &&
+    Boolean(s.mcqAnswers.p2_mcq4?.isCorrectLatest) &&
+    Boolean(s.decisionAnswers.p2_dec2?.isCorrectLatest);
+  if (!g4) return unlocked;
+  unlocked.push(5);
+
+  const recommendedGoalsCount = PHASE2_GOAL_OPTIONS.filter(
+    (g) => g.recommended && s.selectedGoalIds.includes(g.id)
+  ).length;
+  const allScopeClassified = PHASE2_SCOPE_ITEMS.every((it) => Boolean(s.scopeClassifications[it.id]));
+  const g5 =
+    recommendedGoalsCount >= 2 &&
+    allScopeClassified &&
+    s.selectedMetricIds.length >= 3 &&
+    Boolean(s.mcqAnswers.p2_mcq5?.isCorrectLatest) &&
+    Boolean(s.decisionAnswers.p2_dec3?.isCorrectLatest);
+  if (!g5) return unlocked;
+  unlocked.push(6);
+
+  const g6 = Boolean(s.charterSubmitted && s.charterRubric?.approved);
+  if (g6) unlocked.push(7);
+  return unlocked;
+}
 
 const INITIAL_PHASE2_DATA = {
   phase2Active: false,
@@ -325,6 +435,7 @@ const INITIAL_PHASE2_DATA = {
   charter: EMPTY_CHARTER,
   charterSubmitted: false,
   charterRubric: null as CharterRubricResult | null,
+  phase1Continuity: null as Phase1ContinuitySummary | null,
 };
 
 export const useNorthstarPhase2Store = create<NorthstarPhase2State>()(
@@ -332,7 +443,16 @@ export const useNorthstarPhase2Store = create<NorthstarPhase2State>()(
     (set, get) => ({
       ...INITIAL_PHASE2_DATA,
 
-      enterPhase2: () => set({ phase2Active: true }),
+      enterPhase2: () =>
+        set({
+          phase2Active: true,
+          phase1Continuity: getPhase1ContinuitySummary(),
+        }),
+      syncPhase1Continuity: () => {
+        const summary = getPhase1ContinuitySummary();
+        set({ phase1Continuity: summary });
+        return summary;
+      },
       exitToPhase1: () => set({ phase2Active: false, activeDrawer: null }),
       togglePhase2Pause: () => set((s) => ({ phase2Paused: !s.phase2Paused })),
 
@@ -357,12 +477,17 @@ export const useNorthstarPhase2Store = create<NorthstarPhase2State>()(
         })),
 
       recordInterviewQuestion: (stakeholderId, qId) =>
-        set((s) => ({
-          interviewedQuestions: {
+        set((s) => {
+          const nextQ = {
             ...s.interviewedQuestions,
             [`${stakeholderId}_${qId}`]: true,
-          },
-        })),
+          };
+          const gates = computeSequentialUnlockedScenes({ ...s, interviewedQuestions: nextQ });
+          return {
+            interviewedQuestions: nextQ,
+            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase2Scene[],
+          };
+        }),
 
       addNote: (source, text) =>
         set((s) => {
@@ -400,20 +525,11 @@ export const useNorthstarPhase2Store = create<NorthstarPhase2State>()(
               isCorrectLatest: isCorrect,
             },
           };
-          const unlocked = new Set<Phase2Scene>(s.unlockedScenes);
-          if (nextAnswers.p2_mcq1?.isCorrectLatest) unlocked.add(2);
-          if (nextAnswers.p2_mcq2?.isCorrectLatest && s.decisionAnswers.p2_dec1?.isCorrectLatest) {
-            unlocked.add(3);
-          }
-          if (nextAnswers.p2_mcq4?.isCorrectLatest && s.decisionAnswers.p2_dec2?.isCorrectLatest) {
-            unlocked.add(5);
-          }
-          if (nextAnswers.p2_mcq5?.isCorrectLatest && s.decisionAnswers.p2_dec3?.isCorrectLatest) {
-            unlocked.add(6);
-          }
+          const nextState = { ...s, mcqAnswers: nextAnswers };
+          const gates = computeSequentialUnlockedScenes(nextState);
           return {
             mcqAnswers: nextAnswers,
-            unlockedScenes: Array.from(unlocked),
+            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase2Scene[],
           };
         }),
 
@@ -433,17 +549,21 @@ export const useNorthstarPhase2Store = create<NorthstarPhase2State>()(
               justification: justification ?? prev?.justification,
             },
           };
-          const unlocked = new Set<Phase2Scene>(s.unlockedScenes);
-          if (s.mcqAnswers.p2_mcq2?.isCorrectLatest && nextDec.p2_dec1?.isCorrectLatest) unlocked.add(3);
-          if (s.mcqAnswers.p2_mcq4?.isCorrectLatest && nextDec.p2_dec2?.isCorrectLatest) unlocked.add(5);
-          if (s.mcqAnswers.p2_mcq5?.isCorrectLatest && nextDec.p2_dec3?.isCorrectLatest) unlocked.add(6);
+          const gates = computeSequentialUnlockedScenes({ ...s, decisionAnswers: nextDec });
           return {
             decisionAnswers: nextDec,
-            unlockedScenes: Array.from(unlocked),
+            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase2Scene[],
           };
         }),
 
-      setProblemOption: (opt) => set({ selectedProblemOption: opt }),
+      setProblemOption: (opt) =>
+        set((s) => {
+          const gates = computeSequentialUnlockedScenes({ ...s, selectedProblemOption: opt });
+          return {
+            selectedProblemOption: opt,
+            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase2Scene[],
+          };
+        }),
       setCustomProblemDraft: (text) =>
         set((s) => ({
           customProblemDraft: text,
@@ -451,23 +571,38 @@ export const useNorthstarPhase2Store = create<NorthstarPhase2State>()(
         })),
 
       toggleGoal: (id) =>
-        set((s) => ({
-          selectedGoalIds: s.selectedGoalIds.includes(id)
+        set((s) => {
+          const nextGoals = s.selectedGoalIds.includes(id)
             ? s.selectedGoalIds.filter((x) => x !== id)
-            : [...s.selectedGoalIds, id],
-        })),
+            : [...s.selectedGoalIds, id];
+          const gates = computeSequentialUnlockedScenes({ ...s, selectedGoalIds: nextGoals });
+          return {
+            selectedGoalIds: nextGoals,
+            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase2Scene[],
+          };
+        }),
 
       classifyScopeItem: (id, bucket) =>
-        set((s) => ({
-          scopeClassifications: { ...s.scopeClassifications, [id]: bucket },
-        })),
+        set((s) => {
+          const nextScope = { ...s.scopeClassifications, [id]: bucket };
+          const gates = computeSequentialUnlockedScenes({ ...s, scopeClassifications: nextScope });
+          return {
+            scopeClassifications: nextScope,
+            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase2Scene[],
+          };
+        }),
 
       toggleMetric: (id) =>
-        set((s) => ({
-          selectedMetricIds: s.selectedMetricIds.includes(id)
+        set((s) => {
+          const nextMetrics = s.selectedMetricIds.includes(id)
             ? s.selectedMetricIds.filter((x) => x !== id)
-            : [...s.selectedMetricIds, id],
-        })),
+            : [...s.selectedMetricIds, id];
+          const gates = computeSequentialUnlockedScenes({ ...s, selectedMetricIds: nextMetrics });
+          return {
+            selectedMetricIds: nextMetrics,
+            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase2Scene[],
+          };
+        }),
 
       updateCharterField: (field, value) =>
         set((s) => ({
@@ -498,10 +633,16 @@ export const useNorthstarPhase2Store = create<NorthstarPhase2State>()(
       },
 
       unlockScene: (scene) =>
-        set((s) => ({
-          scene,
-          unlockedScenes: Array.from(new Set([...s.unlockedScenes, scene])) as Phase2Scene[],
-        })),
+        set((s) => {
+          const allowed = computeSequentialUnlockedScenes(s);
+          if (!allowed.includes(scene) && !s.unlockedScenes.includes(scene)) {
+            return s;
+          }
+          return {
+            scene,
+            unlockedScenes: Array.from(new Set([...s.unlockedScenes, scene])) as Phase2Scene[],
+          };
+        }),
 
       resetPhase2: () => set((s) => ({ ...INITIAL_PHASE2_DATA, phase2Active: s.phase2Active })),
     }),

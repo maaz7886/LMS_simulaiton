@@ -4,6 +4,7 @@ import { simZustandStorage } from './simStorage';
 import {
   DocumentId,
   McqOptionKey,
+  PHASE1_CERTIFICATIONS,
   PHASE1_DECISIONS,
   PHASE1_MCQS,
   PHASE1_PROCESS_MAP_ROWS,
@@ -121,6 +122,11 @@ export function computePhase1Totals(s: NorthstarPhase1State) {
   }
 
   const total = Math.min(100, mcqPoints + invPoints + processPoints + decisionPoints);
+  const badgeStatus = total >= 60 ? ('Demonstrated' as const) : ('Developing' as const);
+  const certifications = PHASE1_CERTIFICATIONS.map((c) => ({
+    ...c,
+    status: badgeStatus,
+  }));
   const band =
     total >= 85
       ? 'Distinction · Ready for Phase 2'
@@ -130,7 +136,7 @@ export function computePhase1Totals(s: NorthstarPhase1State) {
       ? 'Developing · Review Policy & Bottleneck Evidence'
       : 'Needs Further Investigation';
 
-  return { mcqPoints, invPoints, processPoints, decisionPoints, total, band };
+  return { mcqPoints, invPoints, processPoints, decisionPoints, total, band, certifications };
 }
 
 const INITIAL_DATA = {
@@ -178,7 +184,11 @@ export const useNorthstarPhase1Store = create<NorthstarPhase1State>()(
           reviewedDocs: s.reviewedDocs.includes(docId) ? s.reviewedDocs : [...s.reviewedDocs, docId],
         })),
 
-      setCalculatorHours: (hours) => set({ calculatorHours: hours, reviewedFinance: true }),
+      setCalculatorHours: (hours) =>
+        set({
+          calculatorHours: Math.max(0, Number.isFinite(hours) ? hours : 0),
+          reviewedFinance: true,
+        }),
 
       recordTicketStep: (ticketId, step) =>
         set((s) => {

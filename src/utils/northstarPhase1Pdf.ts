@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf';
-import { PHASE1_CERTIFICATIONS, PHASE1_DECISIONS, PHASE1_PROCESS_MAP_ROWS, ProcessRowKey } from '../data/northstarPhase1Data';
+import { PHASE1_DECISIONS, PHASE1_PROCESS_MAP_ROWS, ProcessRowKey } from '../data/northstarPhase1Data';
 import { computePhase1Totals, NorthstarPhase1State } from '../store/useNorthstarPhase1Store';
 
 export function downloadNorthstarPhase1Pdf(state: NorthstarPhase1State, learnerName: string) {
@@ -90,8 +90,8 @@ export function downloadNorthstarPhase1Pdf(state: NorthstarPhase1State, learnerN
 
   y += 6;
   addLine('6. Phase 1 Competency Status (4 Official Certifications)', 13, true, [6, 78, 59]);
-  PHASE1_CERTIFICATIONS.forEach((cert) => {
-    addLine(`• ${cert.name} (${score.total >= 60 ? 'Demonstrated' : 'Developing'}): ${cert.focus}`, 9.5);
+  score.certifications.forEach((cert) => {
+    addLine(`• ${cert.name} (${cert.status}): ${cert.focus}`, 9.5);
   });
 
   doc.save(`Northstar_Bank_Phase1_Assessment_${learnerName.replace(/\s+/g, '_')}.pdf`);
