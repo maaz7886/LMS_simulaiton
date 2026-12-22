@@ -95,7 +95,7 @@ const McqBlock: React.FC<{ q: (typeof PHASE6_MCQS)[number] }> = ({ q }) => {
 
 export const NorthstarPhase6Overlay: React.FC = () => {
   const activeProject = useSimulationStore((s) => s.activeProject);
-  const learnerName = useSimulationStore((s) => s.playerCustomization.displayName) || 'Maaz Patel';
+  const learnerName = useSimulationStore((s) => s.playerCustomization.displayName) || 'PM Learner';
   const interactWithCharacter = useSimulationStore((s) => s.interactWithCharacter);
 
   const p2 = useNorthstarPhase2Store();

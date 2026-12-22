@@ -7,7 +7,7 @@ import {
   PHASE1_CERTIFICATIONS,
   PHASE1_DECISIONS,
   PHASE1_MCQS,
-  PHASE1_PROCESS_MAP_ROWS,
+  PHASE1_SHORT_ANSWERS,
   ProcessRowCellValues,
   ProcessRowKey,
   TicketId,
@@ -49,6 +49,55 @@ const EMPTY_MAP: ProcessMapGrid = {
   row4: { exactTask: '', requiredInfo: '', owner: '', bottlenecks: '', notes: '', evidenceRef: '' },
 };
 
+const PROCESS_MAP_MCQ_IDS = ['p1_q17', 'p1_q18', 'p1_q19', 'p1_q20'] as const;
+const COMMERCIAL_MCQ_IDS = ['p1_q1', 'p1_q2', 'p1_q3', 'p1_q4'] as const;
+const INVESTIGATION_MCQ_IDS = [
+  'p1_q5',
+  'p1_q6',
+  'p1_q7',
+  'p1_q9',
+  'p1_q10',
+  'p1_q11',
+  'p1_q13',
+  'p1_q14',
+  'p1_q15',
+] as const;
+
+export function scorePhase1ShortAnswer(id: string, text: string): {
+  score: 0 | 1 | 2;
+  metA: boolean;
+  metB: boolean;
+  provisional: true;
+} {
+  const def = PHASE1_SHORT_ANSWERS.find((x) => x.id === id);
+  const norm = (text || '').trim().toLowerCase();
+  if (!def || norm.length < 15) {
+    return { score: 0, metA: false, metB: false, provisional: true };
+  }
+  const metA = def.rubricCriteria.criterionA.keywords.some((kw) => norm.includes(kw));
+  const metB = def.rubricCriteria.criterionB.keywords.some((kw) => norm.includes(kw));
+  const score = ((metA ? 1 : 0) + (metB ? 1 : 0)) as 0 | 1 | 2;
+  return { score, metA, metB, provisional: true };
+}
+
+function scoreAttemptPoints(points: number, attempt?: Phase1Attempt): number {
+  if (!attempt?.isCorrectLatest) return 0;
+  if (attempt.isCorrectFirstTry) return points;
+  return points > 1 ? Math.max(1, points - 1) : 1;
+}
+
+function parseAsIsOptionToCell(optionText: string, prev?: ProcessRowCellValues): ProcessRowCellValues {
+  const parts = optionText.split('|').map((s) => s.trim());
+  return {
+    exactTask: parts[0] || optionText,
+    requiredInfo: parts[1] || '',
+    owner: parts[2] || '',
+    bottlenecks: parts[3] || '',
+    notes: prev?.notes ?? '',
+    evidenceRef: prev?.evidenceRef ?? '',
+  };
+}
+
 export interface NorthstarPhase1State {
   scene: Phase1Scene;
   unlockedScenes: Phase1Scene[];
@@ -62,6 +111,7 @@ export interface NorthstarPhase1State {
   askedQuestions: Record<string, boolean>;
   notes: Phase1Note[];
   mcqAnswers: Record<string, Phase1Attempt>;
+  shortAnswers: Record<string, string>;
   decisionAnswers: Record<string, Phase1Attempt>;
   processMap: ProcessMapGrid;
   processMapSubmitted: boolean;
@@ -84,6 +134,7 @@ export interface NorthstarPhase1State {
   addNote: (source: string, text: string) => void;
   removeNote: (id: string) => void;
   submitMcq: (mcqId: string, option: McqOptionKey) => void;
+  submitShortAnswer: (saId: 'p1_q8' | 'p1_q12' | 'p1_q16', text: string) => void;
   submitDecision: (decId: string, option: McqOptionKey, justification?: string) => void;
   updateMapCell: (row: ProcessRowKey, field: keyof ProcessRowCellValues, value: string) => void;
   submitProcessMap: (confirmSkip?: boolean) => { needsShadowWarning: boolean; applyPenalty: boolean };
@@ -97,31 +148,89 @@ export interface NorthstarPhase1State {
   resetPhase1: () => void;
 }
 
+function checkPhase1Unlocks(s: {
+  reviewedDocs: DocumentId[];
+  reviewedFinance: boolean;
+  investigatedTickets: Record<TicketId, WorkflowStepIndex[]>;
+  mcqAnswers: Record<string, Phase1Attempt>;
+  shortAnswers: Record<string, string>;
+  processMapSubmitted: boolean;
+  decisionAnswers: Record<string, Phase1Attempt>;
+}): Phase1Scene[] {
+  const unlocked = new Set<Phase1Scene>([1]);
+  unlocked.add(2);
+
+  if (
+    s.reviewedDocs.length >= 3 &&
+    s.mcqAnswers.p1_q1?.isCorrectLatest &&
+    s.mcqAnswers.p1_q2?.isCorrectLatest
+  ) {
+    unlocked.add(3);
+  }
+  if (
+    s.reviewedFinance &&
+    s.mcqAnswers.p1_q3?.isCorrectLatest &&
+    s.mcqAnswers.p1_q4?.isCorrectLatest
+  ) {
+    unlocked.add(4);
+  }
+  const stepsCount = Object.values(s.investigatedTickets).reduce((acc, arr) => acc + arr.length, 0);
+  const allInvMcqsOk = INVESTIGATION_MCQ_IDS.every((id) => Boolean(s.mcqAnswers[id]?.isCorrectLatest));
+  const allShortAnswered = PHASE1_SHORT_ANSWERS.every(
+    (sa) => (s.shortAnswers[sa.id] ?? '').trim().length >= 15
+  );
+  if (stepsCount >= 3 && allInvMcqsOk && allShortAnswered) {
+    unlocked.add(5);
+  }
+  if (s.processMapSubmitted) {
+    unlocked.add(6);
+  }
+  const allDecsOk = PHASE1_DECISIONS.every((d) => Boolean(s.decisionAnswers[d.id]?.isCorrectLatest));
+  if (s.processMapSubmitted && allDecsOk) {
+    unlocked.add(7);
+  }
+  return Array.from(unlocked).sort((a, b) => a - b) as Phase1Scene[];
+}
+
 export function computePhase1Totals(s: NorthstarPhase1State) {
-  let mcqPoints = 0;
-  for (const m of PHASE1_MCQS) {
-    const a = s.mcqAnswers[m.id];
-    if (a?.isCorrectLatest) {
-      mcqPoints += a.isCorrectFirstTry ? m.points : Math.max(3, m.points - 1);
+  // Part 1 — Commercial and discovery judgment (Q1–Q4, 25 marks)
+  let commercialPoints = 0;
+  for (const id of COMMERCIAL_MCQ_IDS) {
+    const m = PHASE1_MCQS.find((x) => x.id === id);
+    if (m) commercialPoints += scoreAttemptPoints(m.points, s.mcqAnswers[id]);
+  }
+  commercialPoints = Math.min(25, commercialPoints);
+
+  // Part 2 — Complaint floor investigation (9 MCQs × 1 + 3 Short Answers × 2 = 15 marks)
+  let invMcqPoints = 0;
+  for (const id of INVESTIGATION_MCQ_IDS) {
+    const m = PHASE1_MCQS.find((x) => x.id === id);
+    if (m) invMcqPoints += scoreAttemptPoints(m.points, s.mcqAnswers[id]);
+  }
+  let shortAnswerPoints = 0;
+  for (const sa of PHASE1_SHORT_ANSWERS) {
+    shortAnswerPoints += scorePhase1ShortAnswer(sa.id, s.shortAnswers?.[sa.id] ?? '').score;
+  }
+  const invPoints = Math.min(15, invMcqPoints + shortAnswerPoints);
+
+  // Part 3 — As-Is Process Map (Q17–Q20, 4 × 10 = 40 marks)
+  let processPoints = 0;
+  if (s.processMapSubmitted) {
+    for (const id of PROCESS_MAP_MCQ_IDS) {
+      const m = PHASE1_MCQS.find((x) => x.id === id);
+      if (m) processPoints += scoreAttemptPoints(m.points, s.mcqAnswers[id]);
     }
+    processPoints = Math.min(40, processPoints);
   }
 
-  const docPts = Math.min(3, s.reviewedDocs.length) * 1.5;
-  const finPts = s.reviewedFinance ? 1.5 : 0;
-  const stepsCount = Object.values(s.investigatedTickets).reduce((acc, arr) => acc + arr.length, 0);
-  const ticketPts = Math.min(6, Math.round((stepsCount / 6) * 6));
-  const notePts = Math.min(3, s.notes.length);
-  const invPoints = Math.min(15, Math.round(docPts + finPts + ticketPts + notePts));
-
-  const processPoints = s.processMapSubmitted ? s.processMapScore : 0;
-
+  // Part 4 — Managerial decisions (Q21–Q24, 4 × 5 = 20 marks)
   let decisionPoints = 0;
   for (const d of PHASE1_DECISIONS) {
-    const a = s.decisionAnswers[d.id];
-    if (a?.isCorrectLatest) decisionPoints += d.points;
+    decisionPoints += scoreAttemptPoints(d.points, s.decisionAnswers[d.id]);
   }
+  decisionPoints = Math.min(20, decisionPoints);
 
-  const total = Math.min(100, mcqPoints + invPoints + processPoints + decisionPoints);
+  const total = Math.min(100, commercialPoints + invPoints + processPoints + decisionPoints);
   const badgeStatus = total >= 60 ? ('Demonstrated' as const) : ('Developing' as const);
   const certifications = PHASE1_CERTIFICATIONS.map((c) => ({
     ...c,
@@ -136,7 +245,19 @@ export function computePhase1Totals(s: NorthstarPhase1State) {
       ? 'Developing · Review Policy & Bottleneck Evidence'
       : 'Needs Further Investigation';
 
-  return { mcqPoints, invPoints, processPoints, decisionPoints, total, band, certifications };
+  return {
+    commercialPoints,
+    mcqPoints: commercialPoints, // compatibility alias (25 max)
+    invMcqPoints,
+    shortAnswerPoints,
+    shortAnswerProvisional: true,
+    invPoints,
+    processPoints,
+    decisionPoints,
+    total,
+    band,
+    certifications,
+  };
 }
 
 const INITIAL_DATA = {
@@ -152,6 +273,7 @@ const INITIAL_DATA = {
   askedQuestions: {} as Record<string, boolean>,
   notes: [] as Phase1Note[],
   mcqAnswers: {} as Record<string, Phase1Attempt>,
+  shortAnswers: { p1_q8: '', p1_q12: '', p1_q16: '' } as Record<string, string>,
   decisionAnswers: {} as Record<string, Phase1Attempt>,
   processMap: EMPTY_MAP,
   processMapSubmitted: false,
@@ -180,25 +302,39 @@ export const useNorthstarPhase1Store = create<NorthstarPhase1State>()(
         })),
 
       markDocReviewed: (docId) =>
-        set((s) => ({
-          reviewedDocs: s.reviewedDocs.includes(docId) ? s.reviewedDocs : [...s.reviewedDocs, docId],
-        })),
+        set((s) => {
+          const reviewedDocs = s.reviewedDocs.includes(docId)
+            ? s.reviewedDocs
+            : [...s.reviewedDocs, docId];
+          const gates = checkPhase1Unlocks({ ...s, reviewedDocs });
+          return {
+            reviewedDocs,
+            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase1Scene[],
+          };
+        }),
 
       setCalculatorHours: (hours) =>
-        set({
-          calculatorHours: Math.max(0, Number.isFinite(hours) ? hours : 0),
-          reviewedFinance: true,
+        set((s) => {
+          const gates = checkPhase1Unlocks({ ...s, reviewedFinance: true });
+          return {
+            calculatorHours: Math.max(0, Number.isFinite(hours) ? hours : 0),
+            reviewedFinance: true,
+            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase1Scene[],
+          };
         }),
 
       recordTicketStep: (ticketId, step) =>
         set((s) => {
           const existing = s.investigatedTickets[ticketId] ?? [];
           if (existing.includes(step)) return s;
+          const investigatedTickets = {
+            ...s.investigatedTickets,
+            [ticketId]: [...existing, step],
+          };
+          const gates = checkPhase1Unlocks({ ...s, investigatedTickets });
           return {
-            investigatedTickets: {
-              ...s.investigatedTickets,
-              [ticketId]: [...existing, step],
-            },
+            investigatedTickets,
+            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase1Scene[],
           };
         }),
 
@@ -238,19 +374,33 @@ export const useNorthstarPhase1Store = create<NorthstarPhase1State>()(
               isCorrectLatest: isCorrect,
             },
           };
-          const unlocked = new Set<Phase1Scene>(s.unlockedScenes);
-          if (nextAnswers.mcq1?.isCorrectLatest && nextAnswers.mcq2?.isCorrectLatest && s.reviewedDocs.length >= 3) {
-            unlocked.add(3);
-          }
-          if (nextAnswers.mcq3?.isCorrectLatest && nextAnswers.mcq4?.isCorrectLatest && s.reviewedFinance) {
-            unlocked.add(4);
-          }
-          if (nextAnswers.mcq5?.isCorrectLatest) {
-            unlocked.add(5);
-          }
+
+          // Keep processMap synced for Phase 2–4 continuity when Q17–Q20 are answered
+          const nextProcessMap = q.rowKey
+            ? {
+                ...s.processMap,
+                [q.rowKey]: parseAsIsOptionToCell(q.options[option], s.processMap[q.rowKey]),
+              }
+            : s.processMap;
+
+          const gates = checkPhase1Unlocks({ ...s, mcqAnswers: nextAnswers });
           return {
             mcqAnswers: nextAnswers,
-            unlockedScenes: Array.from(unlocked),
+            processMap: nextProcessMap,
+            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase1Scene[],
+          };
+        }),
+
+      submitShortAnswer: (saId, text) =>
+        set((s) => {
+          const shortAnswers = {
+            ...(s.shortAnswers ?? {}),
+            [saId]: text,
+          };
+          const gates = checkPhase1Unlocks({ ...s, shortAnswers });
+          return {
+            shortAnswers,
+            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase1Scene[],
           };
         }),
 
@@ -260,17 +410,20 @@ export const useNorthstarPhase1Store = create<NorthstarPhase1State>()(
           if (!d) return s;
           const prev = s.decisionAnswers[decId];
           const isCorrect = d.correct === option;
-          return {
-            decisionAnswers: {
-              ...s.decisionAnswers,
-              [decId]: {
-                firstAttempt: prev?.firstAttempt ?? option,
-                latestAttempt: option,
-                isCorrectFirstTry: prev ? prev.isCorrectFirstTry : isCorrect,
-                isCorrectLatest: isCorrect,
-                justification: justification ?? prev?.justification,
-              },
+          const nextDecisionAnswers: Record<string, Phase1Attempt> = {
+            ...s.decisionAnswers,
+            [decId]: {
+              firstAttempt: prev?.firstAttempt ?? option,
+              latestAttempt: option,
+              isCorrectFirstTry: prev ? prev.isCorrectFirstTry : isCorrect,
+              isCorrectLatest: isCorrect,
+              justification: justification ?? prev?.justification,
             },
+          };
+          const gates = checkPhase1Unlocks({ ...s, decisionAnswers: nextDecisionAnswers });
+          return {
+            decisionAnswers: nextDecisionAnswers,
+            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase1Scene[],
           };
         }),
 
@@ -288,18 +441,25 @@ export const useNorthstarPhase1Store = create<NorthstarPhase1State>()(
         if (stepsCount < 3 && !confirmSkip) {
           return { needsShadowWarning: true, applyPenalty: false };
         }
-        let correctCells = 0;
-        for (const r of PHASE1_PROCESS_MAP_ROWS) {
-          const c = s.processMap[r.key];
-          if (c.exactTask === r.answerKey.exactTask) correctCells += 1;
-          if (c.requiredInfo === r.answerKey.requiredInfo) correctCells += 1;
-          if (c.owner === r.answerKey.owner) correctCells += 1;
-          if (c.bottlenecks === r.answerKey.bottlenecks) correctCells += 1;
+        let score = 0;
+        const nextProcessMap: ProcessMapGrid = { ...s.processMap };
+        for (const id of PROCESS_MAP_MCQ_IDS) {
+          const q = PHASE1_MCQS.find((x) => x.id === id);
+          if (!q || !q.rowKey) continue;
+          const ans = s.mcqAnswers[id];
+          if (ans?.latestAttempt) {
+            nextProcessMap[q.rowKey] = parseAsIsOptionToCell(
+              q.options[ans.latestAttempt],
+              s.processMap[q.rowKey]
+            );
+          }
+          score += scoreAttemptPoints(q.points, ans);
         }
-        const score = Math.round((correctCells / 16) * 40);
+        score = Math.min(40, score);
         const shouldPenalize = stepsCount < 3 && !s.skippedShadowingPenaltyApplied;
 
         set((prev) => ({
+          processMap: nextProcessMap,
           processMapSubmitted: true,
           processMapScore: score,
           processMapFlaggedAmbiguous: score < 30,
@@ -337,10 +497,25 @@ export const useNorthstarPhase1Store = create<NorthstarPhase1State>()(
     {
       name: 'northstar-3d-phase1-v1',
       storage: simZustandStorage,
-      version: 2,
-      migrate: (persisted: unknown) => {
+      version: 3,
+      migrate: (persisted: unknown, version: number) => {
         const state = (persisted ?? {}) as Record<string, unknown>;
-        return { ...state, phase2Locked: false };
+        if (version < 3) {
+          // Reset legacy Phase 1 question/map answers cleanly to the new 24-item bank
+          return {
+            ...INITIAL_DATA,
+            reviewedDocs: Array.isArray(state.reviewedDocs) ? state.reviewedDocs : [],
+            reviewedFinance: Boolean(state.reviewedFinance),
+            calculatorHours:
+              typeof state.calculatorHours === 'number' ? state.calculatorHours : 1000,
+            investigatedTickets: state.investigatedTickets ?? INITIAL_DATA.investigatedTickets,
+            notes: Array.isArray(state.notes) ? state.notes : [],
+            assignmentAccepted: Boolean(state.assignmentAccepted),
+            senderProfileViewed: Boolean(state.senderProfileViewed),
+            phase2Locked: false,
+          };
+        }
+        return { ...INITIAL_DATA, ...state, phase2Locked: false };
       },
     }
   )

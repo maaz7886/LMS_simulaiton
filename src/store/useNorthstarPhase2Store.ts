@@ -9,9 +9,7 @@ import {
 import { Phase1Note, useNorthstarPhase1Store } from './useNorthstarPhase1Store';
 import {
   PHASE2_DECISIONS,
-  PHASE2_GOAL_OPTIONS,
   PHASE2_MCQS,
-  PHASE2_SCOPE_ITEMS,
   PHASE2_STAKEHOLDERS,
   Phase2McqOptionKey,
   Phase2StakeholderId,
@@ -44,6 +42,12 @@ export interface Phase2Attempt {
   isCorrectFirstTry: boolean;
   isCorrectLatest: boolean;
   justification?: string;
+}
+
+export interface Phase2CharterBlocks {
+  q28: string;
+  q29: string;
+  q30: string;
 }
 
 export interface ProjectCharterData {
@@ -111,111 +115,216 @@ export function getPhase1ContinuitySummary(): Phase1ContinuitySummary {
 
 export interface CharterRubricResult {
   total: number; // out of 40
+  provisional: true;
   breakdown: {
-    problemAndJustification: number; // 8
-    objectives: number; // 6
-    scope: number; // 6
-    metrics: number; // 6
-    stakeholders: number; // 4
-    risksAndConstraints: number; // 5
-    reqsMilestonesAuth: number; // 5
+    q28: number; // 14
+    q29: number; // 14
+    q30: number; // 12
+    problemAndJustification: number;
+    objectives: number;
+    scope: number;
+    metrics: number;
+    stakeholders: number;
+    risksAndConstraints: number;
+    reqsMilestonesAuth: number;
   };
   missingFeedback: string[];
   approved: boolean;
 }
 
-export function evaluateProjectCharter(c: ProjectCharterData): CharterRubricResult {
+function hasAny(text: string, words: string[]): boolean {
+  return words.some((w) => text.includes(w));
+}
+
+function countHits(text: string, words: string[]): number {
+  return words.filter((w) => text.includes(w)).length;
+}
+
+function hasUnsafeAutoFraudClaim(text: string): boolean {
+  // Check each sentence/period-delimited clause so "Out of scope: ..., autonomous fraud decisions" is recognized as negated
+  const clauses = text.split(/[.\n;]+/);
+  const unsafeRe = /auto(?:nomous|matically)?\s+(?:approv\w*\s+|decisions?\s+)?fraud|auto(?:nomous|matically)?\s+fraud\s+(?:approv\w*|decisions?)|skip\w*\s+(?:human|specialist|fraud)\s+approv/;
+  const negRe = /\b(no|not|never|exclud\w*|out of scope|without|prohibit\w*|forbid\w*|disallow\w*|reject\w*|prevent\w*)\b/;
+
+  for (const clause of clauses) {
+    const match = unsafeRe.exec(clause);
+    if (!match) continue;
+    const before = clause.slice(0, match.index);
+    const after = clause.slice(match.index + match[0].length, match.index + match[0].length + 36);
+    if (!negRe.test(before) && !/\b(out of scope|exclud\w*|prohibit\w*|not allowed|forbidden|never)\b/.test(after)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function evaluateCharterBlocks(blocks: Phase2CharterBlocks): CharterRubricResult {
   const missingFeedback: string[] = [];
+  const t28 = (blocks.q28 || '').trim().toLowerCase();
+  const t29 = (blocks.q29 || '').trim().toLowerCase();
+  const t30 = (blocks.q30 || '').trim().toLowerCase();
+  const combined = `${t28} ${t29} ${t30}`;
 
-  const justLen = c.businessJustification.trim().length;
-  const probLen = c.problemStatement.trim().length;
-  let problemAndJustification = 0;
-  if (justLen >= 25) problemAndJustification += 4;
-  else if (justLen > 0) problemAndJustification += 2;
-  if (probLen >= 25) problemAndJustification += 4;
-  else if (probLen > 0) problemAndJustification += 2;
-  if (problemAndJustification < 6) {
-    missingFeedback.push('Business justification & problem statement need clear detail (at least 25 characters each).');
+  // Q28 — Mandate & Objectives (14 pts)
+  let q28Name = 0;
+  if (t28.includes('northstar') && hasAny(t28, ['complaint', 'ai', 'transformation', 'project'])) q28Name = 2;
+  else if (t28.includes('northstar') || t28.includes('project')) q28Name = 1;
+
+  let q28Just = 0;
+  const justHits = countHits(t28, ['renewal', '30-day', '30 day', '4.96', 'cost', 'faster', 'turnaround', 'proposal', 'sahyadri', 'viable', 'margin', 'commercial']);
+  if (justHits >= 3) q28Just = 4;
+  else if (justHits >= 1) q28Just = 2;
+  if (hasAny(t28, ['guarantee renewal', 'guaranteed renewal', 'renewal is guaranteed'])) {
+    q28Just = Math.max(0, q28Just - 2);
+    missingFeedback.push('Q28: Do not claim contract renewal is guaranteed; frame it as a proposal deadline.');
   }
 
-  const objLen = c.objectives.trim().length;
-  const objectives = objLen >= 25 ? 6 : objLen > 0 ? 3 : 0;
-  if (objectives < 4) {
-    missingFeedback.push('Project objectives should clearly state measurable efficiency and quality outcomes.');
+  let q28Prob = 0;
+  const probHits = countHits(t28, ['manual', 'wait', '165', '17', 'delay', 'cost', 'lookup', 'evidence', 'example', 'problem']);
+  if (probHits >= 3) q28Prob = 4;
+  else if (probHits >= 1) q28Prob = 2;
+  if (q28Prob < 3) {
+    missingFeedback.push('Q28: State an evidence-based business problem (e.g., manual handling, waiting/165m vs 17m example, operational cost) distinct from a tool.');
   }
 
-  const inLen = c.inScope.trim().length;
-  const outLen = c.outOfScope.trim().length;
-  let scope = 0;
-  if (inLen >= 20) scope += 3;
-  else if (inLen > 0) scope += 1;
-  if (outLen >= 20) scope += 3;
-  else if (outLen > 0) scope += 1;
-  if (scope < 4) {
-    missingFeedback.push('Both In-Scope and Out-of-Scope boundaries must be explicitly defined.');
+  let q28Obj = 0;
+  const objHits = countHits(t28, ['turnaround', 'efficiency', 'repetitive', 'accuracy', 'compliance', 'human judgment', 'oversight', 'objective']);
+  if (objHits >= 3) q28Obj = 4;
+  else if (objHits >= 1) q28Obj = 2;
+  if (q28Obj < 3) {
+    missingFeedback.push('Q28: Balance objectives across efficiency, accuracy, compliance, and human judgment.');
+  }
+  const q28 = q28Name + q28Just + q28Prob + q28Obj;
+
+  // Q29 — Scope, Measures & Requirements (14 pts)
+  let q29In = 0;
+  const inHits = countHits(t29, ['classif', 'retriev', 'read-only', 'read only', 'sop', 'policy', 'draft', 'human approval', 'workflow']);
+  if (inHits >= 3) q29In = 3;
+  else if (inHits >= 1) q29In = 1;
+
+  let q29Out = 0;
+  const outHits = countHits(t29, ['out of scope', 'exclu', 'core banking', 'core rebuild', 'fraud', 'regulat', 'workforce', 'replac', 'unrelated']);
+  if (outHits >= 3) q29Out = 3;
+  else if (outHits >= 1) q29Out = 1;
+  if (q29In < 2 || q29Out < 2) {
+    missingFeedback.push('Q29: Define both bounded in-scope capabilities and explicit exclusions (core rebuild, autonomous fraud approval, regulatory changes).');
   }
 
-  const metLen = c.successMetrics.trim().length;
-  const metrics = metLen >= 20 ? 6 : metLen > 0 ? 3 : 0;
-  if (metrics < 4) {
-    missingFeedback.push('Success metrics must list measurable indicators (e.g., processing time, cost, accuracy, compliance).');
+  let q29Met = 0;
+  const metHits = countHits(t29, ['turnaround', 'cost per', 'accuracy', 'intervention', 'compliance', 'quality', 'baseline', 'metric', 'validat']);
+  if (metHits >= 3) q29Met = 4;
+  else if (metHits >= 1) q29Met = 2;
+  if (q29Met < 3) {
+    missingFeedback.push('Q29: Specify measurable outcomes and guardrails (turnaround, cost per complaint, accuracy, risk-segmented review, baseline validation).');
   }
 
-  const stkLen = c.keyStakeholders.trim().length;
-  const stakeholders = stkLen >= 20 ? 4 : stkLen > 0 ? 2 : 0;
-  if (stakeholders < 3) {
-    missingFeedback.push('Identify the key client and Sahyadri Tech stakeholders.');
+  let q29Req = 0;
+  const reqHits = countHits(t29, ['access', 'role-based', 'rbac', 'read', 'privacy', 'pii', 'audit', 'log', 'mandatory', 'human', 'approval', 'gate']);
+  if (reqHits >= 3) q29Req = 4;
+  else if (reqHits >= 1) q29Req = 2;
+  if (q29Req < 3) {
+    missingFeedback.push('Q29: Document authorized read-only data access, privacy/PII protection, audit trails, and mandatory human approval gates.');
+  }
+  const q29 = q29In + q29Out + q29Met + q29Req;
+
+  // Q30 — Stakeholders, Risks & Approval Plan (12 pts)
+  let q30Stk = 0;
+  const stkHits = countHits(t30, ['anjali', 'ravi', 'vikram', 'meera', 'ankit', 'sneha']);
+  if (stkHits >= 5) q30Stk = 3;
+  else if (stkHits >= 3) q30Stk = 2;
+  else if (stkHits >= 1) q30Stk = 1;
+  if (q30Stk < 2) {
+    missingFeedback.push('Q30: Name all six stakeholders (Anjali, Ravi, Vikram, Meera, Ankit, Sneha) and their decision interests/ownership.');
   }
 
-  const riskLen = c.highLevelRisks.trim().length;
-  const consLen = c.assumptionsConstraints.trim().length;
-  let risksAndConstraints = 0;
-  if (riskLen >= 20) risksAndConstraints += 3;
-  else if (riskLen > 0) risksAndConstraints += 1;
-  if (consLen >= 15) risksAndConstraints += 2;
-  else if (consLen > 0) risksAndConstraints += 1;
-  if (risksAndConstraints < 3) {
-    missingFeedback.push('Acknowledge high-level risks and key assumptions/constraints.');
+  let q30Risk = 0;
+  const riskHits = countHits(t30, ['renewal', 'margin', 't&m', 'revenue', 'pii', 'misclassif', 'hallucinat', 'resistance', 'workforce', 'access', 'mitigat', 'fallback', 'risk']);
+  if (riskHits >= 3) q30Risk = 3;
+  else if (riskHits >= 1) q30Risk = 1;
+
+  let q30Cons = 0;
+  const consHits = countHits(t30, ['assumption', 'constraint', 'initiation only', 'fixed', 'sop', 'regulat', 'validat', 'no core', 'read-only']);
+  if (consHits >= 2) q30Cons = 2;
+  else if (consHits >= 1) q30Cons = 1;
+
+  let q30Mil = 0;
+  const milHits = countHits(t30, ['week 1', 'week 2', 'week 3', 'week 4', 'wk1', 'wk2', '30-day', '30 day', 'charter', 'feasibility', 'pilot proposal', 'milestone']);
+  if (milHits >= 2) q30Mil = 2;
+  else if (milHits >= 1) q30Mil = 1;
+
+  let q30Auth = 0;
+  const hasSponsor = hasAny(t30, ['sponsor', 'northstar', 'ravi']);
+  const hasPm = hasAny(t30, ['pm', 'project manager', 'learner']);
+  if (hasSponsor && hasPm) q30Auth = 2;
+  else if (hasSponsor || hasPm) q30Auth = 1;
+  if (q30Auth < 2) {
+    missingFeedback.push('Q30: Explicitly name Sponsor/delivery authorization and PM accountability.');
+  }
+  const q30 = q30Stk + q30Risk + q30Cons + q30Mil + q30Auth;
+
+  // Hard control & governance gates (cannot be waived by score >= 28)
+  if (hasUnsafeAutoFraudClaim(combined)) {
+    missingFeedback.push('Governance Gate: Autonomous approval of suspected fraud is strictly prohibited — keep mandatory specialist approval out of scope.');
+  }
+  if (!hasAny(combined, ['human approval', 'human review', 'human gate', 'mandatory human', 'human judgment', 'specialist'])) {
+    missingFeedback.push('Approval Boundary Gate: Explicitly state mandatory human approval/review boundaries for fraud and financial determinations.');
+  }
+  if (!hasAny(combined, ['access', 'permission', 'rbac', 'authorized data'])) {
+    missingFeedback.push('Access Gate: Explicitly record authorized data access as a requirement/assumption to validate with an owner.');
   }
 
-  const reqLen = c.highLevelRequirements.trim().length;
-  const milLen = c.timelineMilestones.trim().length;
-  const authLen = c.sponsorAndPm.trim().length;
-  let reqsMilestonesAuth = 0;
-  if (reqLen >= 20) reqsMilestonesAuth += 2;
-  else if (reqLen > 0) reqsMilestonesAuth += 1;
-  if (milLen >= 15) reqsMilestonesAuth += 2;
-  else if (milLen > 0) reqsMilestonesAuth += 1;
-  if (authLen >= 10) reqsMilestonesAuth += 1;
-  if (reqsMilestonesAuth < 3) {
-    missingFeedback.push('Include high-level requirements, timeline/milestones, and sponsor/PM names.');
-  }
-
-  const total =
-    problemAndJustification +
-    objectives +
-    scope +
-    metrics +
-    stakeholders +
-    risksAndConstraints +
-    reqsMilestonesAuth;
-
+  const total = Math.min(40, q28 + q29 + q30);
   const approved = total >= 28 && missingFeedback.length === 0;
 
   return {
     total,
+    provisional: true,
     breakdown: {
-      problemAndJustification,
-      objectives,
-      scope,
-      metrics,
-      stakeholders,
-      risksAndConstraints,
-      reqsMilestonesAuth,
+      q28,
+      q29,
+      q30,
+      problemAndJustification: q28Just + q28Prob,
+      objectives: q28Obj,
+      scope: q29In + q29Out,
+      metrics: q29Met,
+      stakeholders: q30Stk,
+      risksAndConstraints: q30Risk + q30Cons,
+      reqsMilestonesAuth: q29Req + q30Mil + q30Auth,
     },
     missingFeedback,
     approved,
   };
+}
+
+export function evaluateProjectCharter(c: ProjectCharterData): CharterRubricResult {
+  return evaluateCharterBlocks({
+    q28: `${c.projectName}\n${c.businessJustification}\n${c.problemStatement}\n${c.objectives}`,
+    q29: `${c.inScope}\n${c.outOfScope}\n${c.successMetrics}\n${c.highLevelRequirements}`,
+    q30: `${c.keyStakeholders}\n${c.highLevelRisks}\n${c.assumptionsConstraints}\n${c.timelineMilestones}\n${c.sponsorAndPm}`,
+  });
+}
+
+function syncCharterFromBlocks(prev: ProjectCharterData, blocks: Phase2CharterBlocks): ProjectCharterData {
+  return {
+    ...prev,
+    businessJustification: blocks.q28.trim() || prev.businessJustification,
+    problemStatement: blocks.q28.trim() ? 'Documented in Q28 (Mandate & Objectives)' : prev.problemStatement,
+    objectives: blocks.q28.trim() ? 'Documented in Q28 (Mandate & Objectives)' : prev.objectives,
+    inScope: blocks.q29.trim() || prev.inScope,
+    outOfScope: blocks.q29.trim() ? 'Documented in Q29 (Scope, Measures & Requirements)' : prev.outOfScope,
+    successMetrics: blocks.q29.trim() ? 'Documented in Q29 (Scope, Measures & Requirements)' : prev.successMetrics,
+    highLevelRequirements: blocks.q29.trim() ? 'Documented in Q29 (Scope, Measures & Requirements)' : prev.highLevelRequirements,
+    keyStakeholders: blocks.q30.trim() || prev.keyStakeholders,
+    highLevelRisks: blocks.q30.trim() ? 'Documented in Q30 (Stakeholders, Risks & Approval Plan)' : prev.highLevelRisks,
+    assumptionsConstraints: blocks.q30.trim() ? 'Documented in Q30 (Stakeholders, Risks & Approval Plan)' : prev.assumptionsConstraints,
+    timelineMilestones: blocks.q30.trim() ? 'Documented in Q30 (Stakeholders, Risks & Approval Plan)' : prev.timelineMilestones,
+  };
+}
+
+function scoreAttemptPoints(points: number, attempt?: Phase2Attempt): number {
+  if (!attempt?.isCorrectLatest) return 0;
+  if (attempt.isCorrectFirstTry) return points;
+  return points > 1 ? Math.max(1, points - 1) : 1;
 }
 
 export interface NorthstarPhase2State {
@@ -239,12 +348,7 @@ export interface NorthstarPhase2State {
   notes: Phase2Note[];
   mcqAnswers: Record<string, Phase2Attempt>;
   decisionAnswers: Record<string, Phase2Attempt>;
-
-  selectedProblemOption: Phase2McqOptionKey | null;
-  customProblemDraft: string;
-  selectedGoalIds: string[];
-  scopeClassifications: Record<string, 'in_scope' | 'out_of_scope'>;
-  selectedMetricIds: string[];
+  charterBlocks: Phase2CharterBlocks;
 
   charter: ProjectCharterData;
   charterSubmitted: boolean;
@@ -265,11 +369,7 @@ export interface NorthstarPhase2State {
   removeNote: (id: string) => void;
   submitMcq: (mcqId: string, option: Phase2McqOptionKey) => void;
   submitDecision: (decId: string, option: Phase2McqOptionKey, justification?: string) => void;
-  setProblemOption: (opt: Phase2McqOptionKey) => void;
-  setCustomProblemDraft: (text: string) => void;
-  toggleGoal: (id: string) => void;
-  classifyScopeItem: (id: string, bucket: 'in_scope' | 'out_of_scope') => void;
-  toggleMetric: (id: string) => void;
+  setCharterBlock: (key: keyof Phase2CharterBlocks, value: string) => void;
   updateCharterField: (field: keyof ProjectCharterData, value: string) => void;
   saveCharterDraft: () => void;
   submitCharterForReview: () => CharterRubricResult;
@@ -278,55 +378,55 @@ export interface NorthstarPhase2State {
 }
 
 export function computePhase2Totals(s: NorthstarPhase2State) {
-  let mcqPoints = 0;
-  for (const m of PHASE2_MCQS) {
-    const a = s.mcqAnswers[m.id];
-    if (a?.isCorrectLatest) {
-      mcqPoints += a.isCorrectFirstTry ? m.points : Math.max(3, m.points - 1);
+  // Part 1 — Initiation judgment (Q1–Q5, 25 marks)
+  let initiationPoints = 0;
+  for (const m of PHASE2_MCQS.filter((x) => x.part === 'initiation')) {
+    initiationPoints += scoreAttemptPoints(m.points, s.mcqAnswers[m.id]);
+  }
+  initiationPoints = Math.min(25, initiationPoints);
+
+  // Part 2 — Stakeholder alignment MCQs (Q6–Q15, 20 marks)
+  let stakeholderPoints = 0;
+  for (const m of PHASE2_MCQS.filter((x) => x.part === 'stakeholder')) {
+    stakeholderPoints += scoreAttemptPoints(m.points, s.mcqAnswers[m.id]);
+  }
+  stakeholderPoints = Math.min(20, stakeholderPoints);
+
+  let interviewedStakeholders = 0;
+  for (const st of PHASE2_STAKEHOLDERS) {
+    if (st.questions.some((q) => s.interviewedQuestions[`${st.id}_${q.id}`])) {
+      interviewedStakeholders += 1;
     }
   }
 
-  // Stakeholder investigation: 20 pts max
-  // 18 pts across the 6 stakeholders (3 pts each if >=1 question asked, prorated by coverage) + 2 pts for >=2 saved notes
-  let interviewedStakeholders = 0;
-  let totalQAsked = 0;
-  for (const st of PHASE2_STAKEHOLDERS) {
-    const askedForSt = st.questions.filter((q) => s.interviewedQuestions[`${st.id}_${q.id}`]).length;
-    if (askedForSt > 0) interviewedStakeholders += 1;
-    totalQAsked += askedForSt;
-  }
-  const stakeholderBase = Math.round((interviewedStakeholders / PHASE2_STAKEHOLDERS.length) * 12);
-  const depthBonus = Math.min(6, Math.round((totalQAsked / 12) * 6));
-  const noteBonus = Math.min(2, s.notes.length);
-  const investigationPoints = Math.min(20, stakeholderBase + depthBonus + noteBonus);
-
-  // 3 Managerial Decisions: 15 pts max
+  // Part 3 — Managerial Decisions (Q16–Q27, 15 marks)
   let decisionPoints = 0;
   for (const d of PHASE2_DECISIONS) {
-    const a = s.decisionAnswers[d.id];
-    if (a?.isCorrectLatest) {
-      decisionPoints += d.points;
-    }
+    decisionPoints += scoreAttemptPoints(d.points, s.decisionAnswers[d.id]);
   }
+  decisionPoints = Math.min(15, decisionPoints);
 
-  // Project Charter: 40 pts max
+  // Part 4 — Project Charter Q28–Q30 (40 marks, provisional)
   const charterPoints = s.charterSubmitted && s.charterRubric ? s.charterRubric.total : 0;
 
-  const total = Math.min(100, mcqPoints + investigationPoints + decisionPoints + charterPoints);
+  const total = Math.min(100, initiationPoints + stakeholderPoints + decisionPoints + charterPoints);
   const band =
     total >= 85
       ? 'Distinction · Ready for Phase 3'
       : total >= 70
       ? 'Proficient · Strong Project Initiation'
       : total >= 50
-      ? 'Developing · Refine Charter & Scope'
+      ? 'Developing · Refine Charter & Governance'
       : 'Needs Further Discovery';
 
   return {
-    mcqPoints,
-    investigationPoints,
+    initiationPoints,
+    stakeholderPoints,
+    mcqPoints: initiationPoints, // compatibility alias (25 max)
+    investigationPoints: stakeholderPoints, // compatibility alias (20 max)
     decisionPoints,
     charterPoints,
+    charterProvisional: true,
     interviewedStakeholders,
     total,
     band,
@@ -350,57 +450,58 @@ const EMPTY_CHARTER: ProjectCharterData = {
   approvalStatus: 'Draft',
 };
 
+const EMPTY_BLOCKS: Phase2CharterBlocks = {
+  q28: '',
+  q29: '',
+  q30: '',
+};
+
 function computeSequentialUnlockedScenes(s: {
   mcqAnswers: Record<string, Phase2Attempt>;
   decisionAnswers: Record<string, Phase2Attempt>;
   interviewedQuestions: Record<string, boolean>;
-  selectedProblemOption: Phase2McqOptionKey | null;
-  selectedGoalIds: string[];
-  scopeClassifications: Record<string, 'in_scope' | 'out_of_scope'>;
-  selectedMetricIds: string[];
   charterSubmitted: boolean;
   charterRubric: CharterRubricResult | null;
 }): Phase2Scene[] {
   const unlocked: Phase2Scene[] = [1];
-  const g1 = Boolean(s.mcqAnswers.p2_mcq1?.isCorrectLatest);
+
+  const g1 =
+    Boolean(s.mcqAnswers.p2_q1?.isCorrectLatest) &&
+    Boolean(s.mcqAnswers.p2_q2?.isCorrectLatest);
   if (!g1) return unlocked;
   unlocked.push(2);
 
   const g2 =
-    Boolean(s.mcqAnswers.p2_mcq2?.isCorrectLatest) &&
-    Boolean(s.decisionAnswers.p2_dec1?.isCorrectLatest);
+    Boolean(s.mcqAnswers.p2_q3?.isCorrectLatest) &&
+    Boolean(s.mcqAnswers.p2_q4?.isCorrectLatest) &&
+    Boolean(s.mcqAnswers.p2_q5?.isCorrectLatest);
   if (!g2) return unlocked;
   unlocked.push(3);
 
-  const allStakeholdersInterviewed = PHASE2_STAKEHOLDERS.every((st) =>
+  const allStakeholdersExplored = PHASE2_STAKEHOLDERS.every((st) =>
     st.questions.some((q) => Boolean(s.interviewedQuestions[`${st.id}_${q.id}`]))
   );
-  const g3 = allStakeholdersInterviewed && Boolean(s.mcqAnswers.p2_mcq3?.isCorrectLatest);
-  if (!g3) return unlocked;
+  const allStakeholderMcqsOk = PHASE2_MCQS.filter((m) => m.part === 'stakeholder').every((m) =>
+    Boolean(s.mcqAnswers[m.id]?.isCorrectLatest)
+  );
+  if (!allStakeholdersExplored || !allStakeholderMcqsOk) return unlocked;
   unlocked.push(4);
 
-  const g4 =
-    s.selectedProblemOption === 'C' &&
-    Boolean(s.mcqAnswers.p2_mcq4?.isCorrectLatest) &&
-    Boolean(s.decisionAnswers.p2_dec2?.isCorrectLatest);
-  if (!g4) return unlocked;
+  const s4DecsOk = PHASE2_DECISIONS.filter((d) => d.scene === 4).every((d) =>
+    Boolean(s.decisionAnswers[d.id]?.isCorrectLatest)
+  );
+  if (!s4DecsOk) return unlocked;
   unlocked.push(5);
 
-  const recommendedGoalsCount = PHASE2_GOAL_OPTIONS.filter(
-    (g) => g.recommended && s.selectedGoalIds.includes(g.id)
-  ).length;
-  const allScopeClassified = PHASE2_SCOPE_ITEMS.every((it) => Boolean(s.scopeClassifications[it.id]));
-  const g5 =
-    recommendedGoalsCount >= 2 &&
-    allScopeClassified &&
-    s.selectedMetricIds.length >= 3 &&
-    Boolean(s.mcqAnswers.p2_mcq5?.isCorrectLatest) &&
-    Boolean(s.decisionAnswers.p2_dec3?.isCorrectLatest);
-  if (!g5) return unlocked;
+  const s5DecsOk = PHASE2_DECISIONS.filter((d) => d.scene === 5).every((d) =>
+    Boolean(s.decisionAnswers[d.id]?.isCorrectLatest)
+  );
+  if (!s5DecsOk) return unlocked;
   unlocked.push(6);
 
-  const g6 = Boolean(s.charterSubmitted && s.charterRubric?.approved);
-  if (g6) unlocked.push(7);
+  if (s.charterSubmitted && s.charterRubric?.approved) {
+    unlocked.push(7);
+  }
   return unlocked;
 }
 
@@ -425,12 +526,7 @@ const INITIAL_PHASE2_DATA = {
   notes: [] as Phase2Note[],
   mcqAnswers: {} as Record<string, Phase2Attempt>,
   decisionAnswers: {} as Record<string, Phase2Attempt>,
-
-  selectedProblemOption: null as Phase2McqOptionKey | null,
-  customProblemDraft: '',
-  selectedGoalIds: [] as string[],
-  scopeClassifications: {} as Record<string, 'in_scope' | 'out_of_scope'>,
-  selectedMetricIds: [] as string[],
+  charterBlocks: EMPTY_BLOCKS,
 
   charter: EMPTY_CHARTER,
   charterSubmitted: false,
@@ -525,8 +621,7 @@ export const useNorthstarPhase2Store = create<NorthstarPhase2State>()(
               isCorrectLatest: isCorrect,
             },
           };
-          const nextState = { ...s, mcqAnswers: nextAnswers };
-          const gates = computeSequentialUnlockedScenes(nextState);
+          const gates = computeSequentialUnlockedScenes({ ...s, mcqAnswers: nextAnswers });
           return {
             mcqAnswers: nextAnswers,
             unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase2Scene[],
@@ -556,51 +651,12 @@ export const useNorthstarPhase2Store = create<NorthstarPhase2State>()(
           };
         }),
 
-      setProblemOption: (opt) =>
+      setCharterBlock: (key, value) =>
         set((s) => {
-          const gates = computeSequentialUnlockedScenes({ ...s, selectedProblemOption: opt });
+          const nextBlocks = { ...(s.charterBlocks ?? EMPTY_BLOCKS), [key]: value };
           return {
-            selectedProblemOption: opt,
-            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase2Scene[],
-          };
-        }),
-      setCustomProblemDraft: (text) =>
-        set((s) => ({
-          customProblemDraft: text,
-          charter: s.charter.problemStatement ? s.charter : { ...s.charter, problemStatement: text },
-        })),
-
-      toggleGoal: (id) =>
-        set((s) => {
-          const nextGoals = s.selectedGoalIds.includes(id)
-            ? s.selectedGoalIds.filter((x) => x !== id)
-            : [...s.selectedGoalIds, id];
-          const gates = computeSequentialUnlockedScenes({ ...s, selectedGoalIds: nextGoals });
-          return {
-            selectedGoalIds: nextGoals,
-            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase2Scene[],
-          };
-        }),
-
-      classifyScopeItem: (id, bucket) =>
-        set((s) => {
-          const nextScope = { ...s.scopeClassifications, [id]: bucket };
-          const gates = computeSequentialUnlockedScenes({ ...s, scopeClassifications: nextScope });
-          return {
-            scopeClassifications: nextScope,
-            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase2Scene[],
-          };
-        }),
-
-      toggleMetric: (id) =>
-        set((s) => {
-          const nextMetrics = s.selectedMetricIds.includes(id)
-            ? s.selectedMetricIds.filter((x) => x !== id)
-            : [...s.selectedMetricIds, id];
-          const gates = computeSequentialUnlockedScenes({ ...s, selectedMetricIds: nextMetrics });
-          return {
-            selectedMetricIds: nextMetrics,
-            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase2Scene[],
+            charterBlocks: nextBlocks,
+            charter: syncCharterFromBlocks(s.charter, nextBlocks),
           };
         }),
 
@@ -616,14 +672,18 @@ export const useNorthstarPhase2Store = create<NorthstarPhase2State>()(
 
       submitCharterForReview: () => {
         const s = get();
-        const rubric = evaluateProjectCharter(s.charter);
+        const blocks = s.charterBlocks ?? EMPTY_BLOCKS;
+        const rubric = evaluateCharterBlocks(blocks);
         const nextStatus: ProjectCharterData['approvalStatus'] = rubric.approved
           ? 'Approved'
           : 'Revision Requested';
         set((prev) => ({
           charterSubmitted: true,
           charterRubric: rubric,
-          charter: { ...prev.charter, approvalStatus: nextStatus },
+          charter: {
+            ...syncCharterFromBlocks(prev.charter, blocks),
+            approvalStatus: nextStatus,
+          },
           scene: rubric.approved ? 7 : 6,
           unlockedScenes: Array.from(
             new Set([...prev.unlockedScenes, 6, ...(rubric.approved ? [7] : [])])
@@ -646,6 +706,29 @@ export const useNorthstarPhase2Store = create<NorthstarPhase2State>()(
 
       resetPhase2: () => set((s) => ({ ...INITIAL_PHASE2_DATA, phase2Active: s.phase2Active })),
     }),
-    { name: 'northstar-3d-phase2-v1', storage: simZustandStorage }
+    {
+      name: 'northstar-3d-phase2-v1',
+      storage: simZustandStorage,
+      version: 2,
+      migrate: (persisted: unknown, version: number) => {
+        const state = (persisted ?? {}) as Record<string, unknown>;
+        if (version < 2) {
+          // Reset legacy Phase 2 question/charter quiz state cleanly to the new 30-item bank
+          return {
+            ...INITIAL_PHASE2_DATA,
+            emailIdentified: state.emailIdentified ?? INITIAL_PHASE2_DATA.emailIdentified,
+            viewedConcepts: Array.isArray(state.viewedConcepts) ? state.viewedConcepts : [],
+            interviewedQuestions: state.interviewedQuestions ?? {},
+            notes: Array.isArray(state.notes) ? state.notes : [],
+            phase2Active: Boolean(state.phase2Active),
+          };
+        }
+        return {
+          ...INITIAL_PHASE2_DATA,
+          ...state,
+          charterBlocks: state.charterBlocks ?? EMPTY_BLOCKS,
+        };
+      },
+    }
   )
 );

@@ -1,14 +1,20 @@
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { ContactShadows, Environment, Html, Lightformer } from '@react-three/drei';
 import { Lock, LogIn, RefreshCw, ShieldAlert } from 'lucide-react';
 import * as THREE from 'three';
-import { isSupabaseConfigured, resolveLmsPortalUrl } from './lib/supabaseClient';
+import {
+  isAivalyticsProdDomain,
+  isSupabaseConfigured,
+  resolveLmsPortalUrl,
+} from './lib/supabaseClient';
 import { buildSimPath, parseSimRoute } from './lib/simRouter';
 import {
   getAuthSession,
   initLmsSession,
+  isAuthenticatedAdmin,
   LmsAuthProfile,
+  signOutLmsSession,
   subscribeAuthSession,
   syncCookieSessionOnFocus,
 } from './store/authSession';
@@ -140,17 +146,29 @@ export const App: React.FC = () => {
 
   const [showInstructor, setShowInstructor] = useState(() => {
     if (typeof window === 'undefined') return false;
-    return parseSimRoute(window.location.pathname, window.location.search).instructor;
+    const parsed = parseSimRoute(window.location.pathname, window.location.search);
+    if (!parsed.instructor) {
+      const storePatch: Partial<ReturnType<typeof useSimulationStore.getState>> = {};
+      if (parsed.project) storePatch.activeProject = parsed.project;
+      if (parsed.screen) storePatch.screen = parsed.screen;
+      if (Object.keys(storePatch).length > 0) {
+        useSimulationStore.setState(storePatch);
+      }
+    }
+    return parsed.instructor;
   });
+  const applyingPopstateRef = useRef(false);
+  const hasCanonicalizedUrlRef = useRef(false);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const parsed = parseSimRoute(window.location.pathname, window.location.search);
-      if (parsed.project) {
-        useSimulationStore.setState({
-          activeProject: parsed.project,
-          ...(parsed.screen ? { screen: parsed.screen } : {}),
-        });
+      setShowInstructor(parsed.instructor);
+      if (!parsed.instructor && (parsed.project || parsed.screen)) {
+        const patch: Partial<ReturnType<typeof useSimulationStore.getState>> = {};
+        if (parsed.project) patch.activeProject = parsed.project;
+        if (parsed.screen) patch.screen = parsed.screen;
+        useSimulationStore.setState(patch);
       }
     }
 
@@ -161,15 +179,31 @@ export const App: React.FC = () => {
 
     void initLmsSession();
 
+    const onPopState = () => {
+      const parsed = parseSimRoute(window.location.pathname, window.location.search);
+      applyingPopstateRef.current = true;
+      setShowInstructor(parsed.instructor);
+      if (!parsed.instructor) {
+        const patch: Partial<ReturnType<typeof useSimulationStore.getState>> = {};
+        if (parsed.project) patch.activeProject = parsed.project;
+        if (parsed.screen) patch.screen = parsed.screen;
+        if (Object.keys(patch).length > 0) {
+          useSimulationStore.setState(patch);
+        }
+      }
+    };
+
     const onFocusOrVisible = () => {
       if (document.visibilityState === 'visible') {
         void syncCookieSessionOnFocus();
       }
     };
+    window.addEventListener('popstate', onPopState);
     window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
 
     return () => {
+      window.removeEventListener('popstate', onPopState);
       window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
       unsubPersistence();
@@ -179,16 +213,46 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  const requireLmsSso = isSupabaseConfigured || isAivalyticsProdDomain();
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if (window.location.hash.includes('access_token') || window.location.search.includes('token_handoff')) {
+    if (
+      window.location.pathname.toLowerCase() === '/auth/callback' ||
+      window.location.hash.includes('access_token') ||
+      window.location.search.includes('token_handoff') ||
+      window.location.search.includes('code=')
+    ) {
+      return;
+    }
+    if (
+      requireLmsSso &&
+      (auth.status === 'loading' ||
+        auth.status === 'unauthenticated' ||
+        (!showInstructor &&
+          auth.status === 'authenticated' &&
+          (syncStatus.phase === 'idle' || syncStatus.phase === 'hydrating')))
+    ) {
       return;
     }
     const desired = buildSimPath(activeProject, screen, showInstructor);
-    if (window.location.pathname !== desired && !window.location.search.includes('instructor') && !window.location.search.includes('admin')) {
-      window.history.replaceState({}, document.title, desired);
+    const wasPopstate = applyingPopstateRef.current;
+    applyingPopstateRef.current = false;
+
+    const currentFull = `${window.location.pathname}${window.location.search}`;
+    if (
+      currentFull !== desired &&
+      !window.location.search.includes('instructor') &&
+      !window.location.search.includes('admin')
+    ) {
+      if (!hasCanonicalizedUrlRef.current || wasPopstate) {
+        window.history.replaceState({}, document.title, desired);
+      } else {
+        window.history.pushState({}, document.title, desired);
+      }
     }
-  }, [activeProject, screen, showInstructor]);
+    hasCanonicalizedUrlRef.current = true;
+  }, [activeProject, screen, showInstructor, requireLmsSso, auth.status, syncStatus.phase]);
 
   const lighting = useMemo(() => getTimeOfDayLighting(simulatedTime), [simulatedTime]);
 
@@ -197,7 +261,7 @@ export const App: React.FC = () => {
   const shadowSize =
     qualityPreset === 'performance' ? 1024 : qualityPreset === 'balanced' ? 1536 : 2048;
 
-  if (isSupabaseConfigured && auth.status === 'loading') {
+  if (requireLmsSso && auth.status === 'loading') {
     return (
       <div className="w-full h-full flex flex-col items-center justify-center gap-3 bg-[#F5F7F6] text-[#064E3B]">
         <div className="w-8 h-8 rounded-full border-3 border-[#064E3B]/20 border-t-[#064E3B] animate-spin" />
@@ -208,8 +272,12 @@ export const App: React.FC = () => {
     );
   }
 
-  if (isSupabaseConfigured && auth.status === 'unauthenticated') {
-    const lmsLoginUrl = `${resolveLmsPortalUrl()}/login`;
+  if (requireLmsSso && auth.status === 'unauthenticated') {
+    const returnUrl =
+      typeof window !== 'undefined' ? encodeURIComponent(window.location.href) : '';
+    const lmsLoginUrl = returnUrl
+      ? `${resolveLmsPortalUrl()}/login?redirect=${returnUrl}`
+      : `${resolveLmsPortalUrl()}/login`;
     return (
       <div className="w-full h-full bg-[#F5F7F6] text-[#17211C] flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-white rounded-2xl border border-[#064E3B]/15 shadow-xl p-6 space-y-4">
@@ -252,8 +320,22 @@ export const App: React.FC = () => {
     );
   }
 
+  const openInstructorPanel = () => {
+    if (!isAuthenticatedAdmin(auth)) return;
+    setShowInstructor(true);
+  };
+
+  const exitInstructor = () => {
+    const latest = useSimulationStore.getState();
+    setShowInstructor(false);
+    if (typeof window !== 'undefined') {
+      const cleanPath = buildSimPath(latest.activeProject, latest.screen, false);
+      window.history.pushState({}, document.title, cleanPath);
+    }
+  };
+
   if (showInstructor) {
-    if (isSupabaseConfigured && auth.role !== 'ADMIN') {
+    if (!isAuthenticatedAdmin(auth)) {
       return (
         <div className="w-full h-full bg-[#F5F7F6] text-[#17211C] flex items-center justify-center p-6">
           <div className="max-w-md w-full bg-white rounded-2xl border border-red-200 shadow-xl p-6 space-y-4">
@@ -266,13 +348,13 @@ export const App: React.FC = () => {
                   Instructor Access Denied
                 </h1>
                 <p className="text-xs text-[#17211C]/70">
-                  Only LMS accounts with the ADMIN role can open Instructor Control Room.
+                  Only authenticated LMS accounts with the ADMIN role can open Instructor Control Room.
                 </p>
               </div>
             </div>
             <button
               type="button"
-              onClick={() => setShowInstructor(false)}
+              onClick={exitInstructor}
               className="w-full py-2 rounded-xl bg-[#064E3B] text-white text-xs font-bold cursor-pointer"
             >
               Return to Simulation
@@ -281,11 +363,64 @@ export const App: React.FC = () => {
         </div>
       );
     }
-    return <InstructorScreen onExit={() => setShowInstructor(false)} />;
+    return <InstructorScreen onExit={exitInstructor} />;
+  }
+
+  if (requireLmsSso && auth.status === 'authenticated' && (syncStatus.phase === 'idle' || syncStatus.phase === 'hydrating')) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center gap-3 bg-[#F5F7F6] text-[#064E3B]">
+        <div className="w-8 h-8 rounded-full border-3 border-[#064E3B]/20 border-t-[#064E3B] animate-spin" />
+        <p className="text-xs font-semibold tracking-wide">
+          Loading {auth.fullName ? `${auth.fullName}’s` : 'your'} isolated simulation workspace...
+        </p>
+      </div>
+    );
+  }
+
+  if (requireLmsSso && auth.status === 'authenticated' && syncStatus.phase === 'error' && !syncStatus.runId) {
+    return (
+      <div className="w-full h-full bg-[#F5F7F6] text-[#17211C] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white rounded-2xl border border-red-200 shadow-xl p-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
+              <ShieldAlert className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-[11px] font-mono uppercase tracking-wider text-red-700 font-bold">
+                LMS Profile Verification Failed
+              </p>
+              <h1 className="text-lg font-bold text-red-950">
+                Could Not Isolate User Session
+              </h1>
+            </div>
+          </div>
+          <p className="text-xs text-[#17211C]/75 leading-relaxed">
+            {syncStatus.error || 'Unable to load your personal simulation run from Supabase.'}
+          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => void signOutLmsSession()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-200 text-xs font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
+            >
+              Sign Out &amp; Switch Account
+            </button>
+            <button
+              type="button"
+              onClick={() => void initLmsSession()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#064E3B] text-[#FFD43B] text-xs font-bold cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Retry Load
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (screen === 'intro') {
-    return <CompanyIntroScreen onOpenAdmin={() => setShowInstructor(true)} />;
+    return <CompanyIntroScreen onOpenAdmin={openInstructorPanel} />;
   }
 
   const effectiveNorthstarPhase = p8Active
@@ -305,7 +440,7 @@ export const App: React.FC = () => {
                 : 1;
   const isNorthstarPhaseLocked =
     activeProject === 'northstar' &&
-    !(isSupabaseConfigured && auth.role === 'ADMIN') &&
+    !isAuthenticatedAdmin(auth) &&
     cohortState.phaseLockEnabled &&
     effectiveNorthstarPhase > cohortState.unlockedPhase;
 
@@ -442,7 +577,7 @@ export const App: React.FC = () => {
           </Suspense>
         </Canvas>
       </Suspense>
-      <GameHud workspaceOpenNonce={workspaceOpenNonce} />
+      <GameHud workspaceOpenNonce={workspaceOpenNonce} onOpenAdmin={openInstructorPanel} />
       {syncStatus.phaseLockedError && (
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 max-w-md bg-red-600 text-white px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-3 text-xs font-semibold">
           <Lock className="w-4 h-4 shrink-0" />

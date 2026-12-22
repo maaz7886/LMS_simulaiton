@@ -120,7 +120,7 @@ function downloadJsonFile(filename: string, data: unknown) {
 export const NorthstarPhase5Overlay: React.FC = () => {
   const activeProject = useSimulationStore((s) => s.activeProject);
   const learnerName =
-    useSimulationStore((s) => s.playerCustomization.displayName) || 'Maaz Patel';
+    useSimulationStore((s) => s.playerCustomization.displayName) || 'PM Learner';
   const interactWithCharacter = useSimulationStore((s) => s.interactWithCharacter);
 
   const p2 = useNorthstarPhase2Store();

@@ -1,5 +1,12 @@
 import { Session, User as AuthUser } from '@supabase/supabase-js';
-import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
+import {
+  hasFallbackSessionToken,
+  isAivalyticsProdDomain,
+  isSupabaseConfigured,
+  purgeLegacyLocalAuthTokens,
+  readLiveCookieSessionPayload,
+  supabase,
+} from '../lib/supabaseClient';
 import { clearAllLegacySimStorage } from './simStorage';
 
 export type SimRole = 'ADMIN' | 'learner';
@@ -15,7 +22,7 @@ export interface LmsAuthProfile {
 }
 
 const DEFAULT_LOCAL_STATE: LmsAuthProfile = {
-  status: isSupabaseConfigured ? 'loading' : 'local_fallback',
+  status: isSupabaseConfigured || isAivalyticsProdDomain() ? 'loading' : 'local_fallback',
   userId: null,
   email: null,
   fullName: null,
@@ -49,6 +56,12 @@ export function getAuthSession(): LmsAuthProfile {
   return currentAuthState;
 }
 
+export function isAuthenticatedAdmin(
+  profile: LmsAuthProfile = currentAuthState
+): boolean {
+  return profile.status === 'authenticated' && profile.role === 'ADMIN';
+}
+
 export function subscribeAuthSession(
   cb: (state: LmsAuthProfile) => void
 ): () => void {
@@ -72,6 +85,7 @@ async function tryTokenHandoffFromUrl(): Promise<Session | null> {
   );
   const queryParams = new URLSearchParams(window.location.search);
 
+  const authCode = queryParams.get('code');
   const accessToken =
     hashParams.get('access_token') ||
     queryParams.get('access_token') ||
@@ -79,18 +93,46 @@ async function tryTokenHandoffFromUrl(): Promise<Session | null> {
   const refreshToken =
     hashParams.get('refresh_token') || queryParams.get('refresh_token') || '';
 
-  if (!accessToken) return null;
+  const rawNext = queryParams.get('next') || queryParams.get('redirect');
+  const safeNext =
+    rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.toLowerCase().startsWith('/auth/callback')
+      ? rawNext
+      : '/northstar';
 
-  ['access_token', 'refresh_token', 'token_handoff', 'token_type', 'expires_in'].forEach(
-    (k) => {
-      queryParams.delete(k);
-      hashParams.delete(k);
+  const scrubUrl = () => {
+    ['access_token', 'refresh_token', 'token_handoff', 'token_type', 'expires_in', 'code', 'next', 'redirect'].forEach(
+      (k) => {
+        queryParams.delete(k);
+        hashParams.delete(k);
+      }
+    );
+    const basePath =
+      window.location.pathname.toLowerCase() === '/auth/callback'
+        ? safeNext
+        : window.location.pathname;
+    const cleanSearch = queryParams.toString();
+    const cleanHash = hashParams.toString();
+    const [targetPath, targetSearch = ''] = basePath.split('?');
+    const mergedSearch = [targetSearch, cleanSearch].filter(Boolean).join('&');
+    const cleanUrl = `${targetPath}${mergedSearch ? `?${mergedSearch}` : ''}${cleanHash ? `#${cleanHash}` : ''}`;
+    window.history.replaceState({}, document.title, cleanUrl);
+  };
+
+  if (authCode) {
+    scrubUrl();
+    const { data, error } = await supabase.auth.exchangeCodeForSession(authCode);
+    if (!error && data.session) return data.session;
+    return null;
+  }
+
+  if (!accessToken) {
+    if (window.location.pathname.toLowerCase() === '/auth/callback') {
+      scrubUrl();
     }
-  );
-  const cleanSearch = queryParams.toString();
-  const cleanHash = hashParams.toString();
-  const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${cleanHash ? `#${cleanHash}` : ''}`;
-  window.history.replaceState({}, document.title, cleanUrl);
+    return null;
+  }
+
+  scrubUrl();
 
   if (refreshToken) {
     const { data, error } = await supabase.auth.setSession({
@@ -122,60 +164,76 @@ async function resolveUserRecord(authUser: AuthUser): Promise<LmsAuthProfile> {
       .maybeSingle();
 
     if ((!dbUser || error) && email) {
+      const escapedEmail = email.replace(/[\\%_]/g, '\\$&');
       const byEmail = await supabase
         .from('User')
         .select('id, email, fullName, role, cohort, term')
-        .ilike('email', email)
+        .ilike('email', escapedEmail)
         .maybeSingle();
-      if (!byEmail.error && byEmail.data) {
+      if (
+        !byEmail.error &&
+        byEmail.data &&
+        typeof byEmail.data.email === 'string' &&
+        byEmail.data.email.toLowerCase().trim() === email
+      ) {
         dbUser = byEmail.data;
         error = null;
       }
     }
 
-    if (error) {
+    if (error || !dbUser) {
       return {
-        status: 'authenticated',
-        userId: authUser.id,
-        email,
-        fullName:
-          (authUser.user_metadata?.full_name as string | undefined) ||
-          email ||
-          'Learner',
+        status: 'unauthenticated',
+        userId: null,
+        email: null,
+        fullName: null,
         role: 'learner',
         cohort: null,
-        error: `Could not load User profile: ${error.message}`,
+        error: error
+          ? `Could not verify LMS User profile: ${error.message}`
+          : 'No active AIvalytics LMS User record matched this session. Please sign in through the LMS.',
       };
     }
 
-    const role: SimRole = dbUser?.role === 'ADMIN' ? 'ADMIN' : 'learner';
+    const role: SimRole = dbUser.role === 'ADMIN' ? 'ADMIN' : 'learner';
     const cohort =
-      (dbUser?.cohort && dbUser.cohort.trim()) ||
-      (dbUser?.term && dbUser.term.trim()) ||
+      (dbUser.cohort && dbUser.cohort.trim()) ||
+      (dbUser.term && dbUser.term.trim()) ||
       null;
+    if (!cohort && role !== 'ADMIN') {
+      return {
+        status: 'unauthenticated',
+        userId: null,
+        email: null,
+        fullName: null,
+        role: 'learner',
+        cohort: null,
+        error: 'No cohort assigned to your LMS profile yet. Contact your instructor.',
+      };
+    }
+
     const fullName =
-      dbUser?.fullName ||
+      dbUser.fullName ||
       (authUser.user_metadata?.full_name as string | undefined) ||
+      dbUser.email ||
       email ||
-      'Learner';
+      'PM Learner';
 
     return {
       status: 'authenticated',
       userId: authUser.id,
-      email: dbUser?.email || email,
+      email: dbUser.email || email,
       fullName,
       role,
-      cohort,
-      error: cohort
-        ? null
-        : 'No cohort assigned to your LMS profile yet. Contact your instructor.',
+      cohort: cohort ?? (role === 'ADMIN' ? 'All Cohorts' : null),
+      error: null,
     };
   } catch (err) {
     return {
-      status: 'authenticated',
-      userId: authUser.id,
-      email,
-      fullName: email || 'Learner',
+      status: 'unauthenticated',
+      userId: null,
+      email: null,
+      fullName: null,
       role: 'learner',
       cohort: null,
       error: err instanceof Error ? err.message : 'Failed to resolve LMS User profile.',
@@ -183,11 +241,60 @@ async function resolveUserRecord(authUser: AuthUser): Promise<LmsAuthProfile> {
   }
 }
 
-export async function initLmsSession(): Promise<LmsAuthProfile> {
-  // Always remove legacy simulation state from localStorage
+export async function signOutLmsSession(): Promise<void> {
+  resolvedUserId = null;
+  if (supabase) {
+    try {
+      await supabase.auth.signOut({ scope: 'global' });
+    } catch {
+      try {
+        await supabase.auth.signOut({ scope: 'local' });
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+  }
+  purgeLegacyLocalAuthTokens();
   clearLegacySimLocalStorage();
+  setAuthState({
+    status: isSupabaseConfigured || isAivalyticsProdDomain() ? 'unauthenticated' : 'local_fallback',
+    userId: null,
+    email: null,
+    fullName: null,
+    role: 'learner',
+    cohort: null,
+    error: 'Signed out. Please sign in through the AIvalytics LMS to continue.',
+  });
+}
+
+async function verifyLiveSessionUser(): Promise<AuthUser | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data?.user) {
+    try {
+      await supabase.auth.signOut({ scope: 'local' });
+    } catch {
+      // Ignore cleanup errors
+    }
+    return null;
+  }
+  return data.user;
+}
+
+export async function initLmsSession(): Promise<LmsAuthProfile> {
+  purgeLegacyLocalAuthTokens();
 
   if (!isSupabaseConfigured || !supabase) {
+    if (isAivalyticsProdDomain()) {
+      const prodUnauth: LmsAuthProfile = {
+        ...DEFAULT_LOCAL_STATE,
+        status: 'unauthenticated',
+        error:
+          'LMS Single Sign-On requires Supabase environment variables on aivalytics.com. Please sign in through the AIvalytics LMS.',
+      };
+      setAuthState(prodUnauth);
+      return prodUnauth;
+    }
     const localState: LmsAuthProfile = {
       ...DEFAULT_LOCAL_STATE,
       status: 'local_fallback',
@@ -195,6 +302,9 @@ export async function initLmsSession(): Promise<LmsAuthProfile> {
     setAuthState(localState);
     return localState;
   }
+
+  // Only clear legacy offline localStorage when Supabase persistence is active
+  clearLegacySimLocalStorage();
 
   if (inflightInit) {
     return inflightInit;
@@ -222,8 +332,25 @@ export async function initLmsSession(): Promise<LmsAuthProfile> {
         if (event === 'TOKEN_REFRESHED' && resolvedUserId === session.user.id) {
           return;
         }
-        resolvedUserId = session.user.id;
-        void resolveUserRecord(session.user).then(setAuthState);
+        void verifyLiveSessionUser().then((verified) => {
+          if (!verified) {
+            resolvedUserId = null;
+            setAuthState({
+              status: 'unauthenticated',
+              userId: null,
+              email: null,
+              fullName: null,
+              role: 'learner',
+              cohort: null,
+              error: 'Your LMS session could not be verified. Please sign in through the LMS.',
+            });
+            return;
+          }
+          void resolveUserRecord(verified).then((profile) => {
+            resolvedUserId = profile.status === 'authenticated' ? verified.id : null;
+            setAuthState(profile);
+          });
+        });
       });
       authSubscription = data.subscription;
     }
@@ -234,14 +361,32 @@ export async function initLmsSession(): Promise<LmsAuthProfile> {
 
     setAuthState({ ...currentAuthState, status: 'loading', error: null });
 
-    const { data: sessionData } = await supabase.auth.getSession();
+    let { data: sessionData } = await supabase.auth.getSession();
     let session = sessionData.session;
+
+    // Ensure the live shared `.aivalytics.com` / `localhost` cookie takes precedence
+    const cookieSnap = readLiveCookieSessionPayload();
+    if (
+      cookieSnap?.accessToken &&
+      cookieSnap?.refreshToken &&
+      (!session || session.user?.id !== cookieSnap.userId)
+    ) {
+      const swapped = await supabase.auth.setSession({
+        access_token: cookieSnap.accessToken,
+        refresh_token: cookieSnap.refreshToken,
+      });
+      if (!swapped.error && swapped.data.session) {
+        session = swapped.data.session;
+      }
+    }
 
     if (!session) {
       session = await tryTokenHandoffFromUrl();
     }
 
-    if (!session?.user) {
+    const verifiedUser = session ? await verifyLiveSessionUser() : null;
+
+    if (!verifiedUser) {
       resolvedUserId = null;
       const unauth: LmsAuthProfile = {
         status: 'unauthenticated',
@@ -256,8 +401,8 @@ export async function initLmsSession(): Promise<LmsAuthProfile> {
       return unauth;
     }
 
-    resolvedUserId = session.user.id;
-    const profile = await resolveUserRecord(session.user);
+    const profile = await resolveUserRecord(verifiedUser);
+    resolvedUserId = profile.status === 'authenticated' ? verifiedUser.id : null;
     setAuthState(profile);
     return profile;
   })().finally(() => {
@@ -268,11 +413,98 @@ export async function initLmsSession(): Promise<LmsAuthProfile> {
 }
 
 /**
+ * Re-verifies the live LMS session and queries `public."User"` before allowing
+ * entry to the Instructor Control Room so cached or downgraded sessions fail closed.
+ */
+export async function verifyAdminAccessNow(): Promise<boolean> {
+  if (inflightInit) {
+    try {
+      await inflightInit;
+    } catch {
+      // Ignore init error and proceed to live check
+    }
+  }
+
+  if (!isSupabaseConfigured || !supabase) {
+    return false;
+  }
+
+  try {
+    const cookieSnap = readLiveCookieSessionPayload();
+    if (cookieSnap?.accessToken && cookieSnap?.refreshToken) {
+      const { data: sessData } = await supabase.auth.getSession();
+      if (!sessData.session || sessData.session.user?.id !== cookieSnap.userId) {
+        await supabase.auth.setSession({
+          access_token: cookieSnap.accessToken,
+          refresh_token: cookieSnap.refreshToken,
+        });
+      }
+    }
+
+    const verifiedUser = await verifyLiveSessionUser();
+    if (!verifiedUser) {
+      resolvedUserId = null;
+      setAuthState({
+        status: 'unauthenticated',
+        userId: null,
+        email: null,
+        fullName: null,
+        role: 'learner',
+        cohort: null,
+        error: 'Instructor Control Room requires an active AIvalytics LMS ADMIN session.',
+      });
+      return false;
+    }
+
+    const profile = await resolveUserRecord(verifiedUser);
+    resolvedUserId = profile.status === 'authenticated' ? verifiedUser.id : null;
+    setAuthState(profile);
+    return isAuthenticatedAdmin(profile);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Re-check the shared `.aivalytics.com` Supabase cookie on tab focus / visibility
- * without firing redundant DB queries when the user ID hasn't changed.
+ * so LMS sign-out or account switches in another tab apply immediately.
  */
 export async function syncCookieSessionOnFocus(): Promise<void> {
   if (!isSupabaseConfigured || !supabase || inflightInit) return;
+
+  const cookieSnap = readLiveCookieSessionPayload();
+  if (!cookieSnap?.accessToken && !hasFallbackSessionToken()) {
+    if (resolvedUserId !== null || currentAuthState.status !== 'unauthenticated') {
+      try {
+        await supabase.auth.signOut({ scope: 'local' });
+      } catch {
+        // Ignore signOut cleanup errors
+      }
+      resolvedUserId = null;
+      setAuthState({
+        status: 'unauthenticated',
+        userId: null,
+        email: null,
+        fullName: null,
+        role: 'learner',
+        cohort: null,
+        error: 'Your LMS session ended. Please sign in through the AIvalytics LMS.',
+      });
+    }
+    return;
+  }
+
+  if (
+    cookieSnap?.accessToken &&
+    cookieSnap?.refreshToken &&
+    cookieSnap.userId &&
+    cookieSnap.userId !== resolvedUserId
+  ) {
+    await supabase.auth.setSession({
+      access_token: cookieSnap.accessToken,
+      refresh_token: cookieSnap.refreshToken,
+    });
+  }
 
   const { data } = await supabase.auth.getSession();
   const sessionUser = data.session?.user ?? null;
@@ -294,8 +526,22 @@ export async function syncCookieSessionOnFocus(): Promise<void> {
   }
 
   if (sessionUser.id !== resolvedUserId || currentAuthState.status !== 'authenticated') {
-    resolvedUserId = sessionUser.id;
-    const profile = await resolveUserRecord(sessionUser);
+    const verifiedUser = await verifyLiveSessionUser();
+    if (!verifiedUser) {
+      resolvedUserId = null;
+      setAuthState({
+        status: 'unauthenticated',
+        userId: null,
+        email: null,
+        fullName: null,
+        role: 'learner',
+        cohort: null,
+        error: 'Your LMS session expired. Please sign in through the AIvalytics LMS.',
+      });
+      return;
+    }
+    const profile = await resolveUserRecord(verifiedUser);
+    resolvedUserId = profile.status === 'authenticated' ? verifiedUser.id : null;
     setAuthState(profile);
   }
 }

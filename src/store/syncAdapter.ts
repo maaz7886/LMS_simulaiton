@@ -1,15 +1,11 @@
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
-import { getAuthSession } from './authSession';
+import { getAuthSession, isAuthenticatedAdmin } from './authSession';
 import {
   applyRemoteCohortPatch,
   CohortLearnerRecord,
   getCohortState,
-  LiveMcqOptionKey,
-  LiveMcqQuestion,
-  LiveMcqResponse,
   publishLearnerProgress,
   recordCohortDecisionSplit,
-  submitMcqResponse,
   subscribeCohortState,
 } from './cohortSync';
 
@@ -58,33 +54,9 @@ function formatSupabaseWriteError(
   };
 }
 
-function normalizeMcq(raw: unknown): LiveMcqQuestion | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const obj = raw as Partial<LiveMcqQuestion>;
-  if (!obj.id || !obj.question || !obj.options) return null;
-  return {
-    id: String(obj.id),
-    question: String(obj.question),
-    options: {
-      A: String(obj.options.A ?? ''),
-      B: String(obj.options.B ?? ''),
-      C: String(obj.options.C ?? ''),
-      D: String(obj.options.D ?? ''),
-    },
-    optimal: (['A', 'B', 'C', 'D'].includes(String(obj.optimal)) ? obj.optimal : 'A') as LiveMcqOptionKey,
-    explanation: String(obj.explanation ?? ''),
-    isCustom: Boolean(obj.isCustom),
-  };
-}
-
-function normalizeCustomMcqs(raw: unknown): LiveMcqQuestion[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.map(normalizeMcq).filter((m): m is LiveMcqQuestion => m !== null);
-}
-
 /**
- * Subscribe learners to cohort phase-lock + live classroom MCQ/feedback state.
- * Uses Supabase Realtime (`sr_cohort_state` + `sr_mcq_responses`) when configured;
+ * Subscribe learners to cohort phase-lock and mentor feedback state.
+ * Uses Supabase Realtime (`sr_cohort_state`) when configured;
  * falls back to `BroadcastChannel('aivalytics-sim-v2-cohort')` + `localStorage`.
  */
 export function subscribeCohortPhaseLock(
@@ -113,38 +85,9 @@ export function subscribeCohortPhaseLock(
 
   let active = true;
 
-  const syncOwnMcqResponses = async (activeMcqId: string | null) => {
-    const auth = getAuthSession();
-    if (!supabase || !active || !auth.userId || !activeMcqId) {
-      if (active) applyRemoteCohortPatch({ responses: [] });
-      return;
-    }
-
-    const { data } = await supabase
-      .from('sr_mcq_responses')
-      .select('user_id, learner_name, team, option, rationale, created_at')
-      .eq('cohort', cohort)
-      .eq('project_id', projectId)
-      .eq('mcq_id', activeMcqId);
-
-    if (!active) return;
-    const mapped: LiveMcqResponse[] = (data ?? []).map((r) => ({
-      learnerId: r.user_id,
-      learnerName: r.learner_name,
-      team: r.team,
-      option: r.option as LiveMcqOptionKey,
-      rationale: r.rationale || '',
-      timestamp: r.created_at,
-    }));
-    applyRemoteCohortPatch({ responses: mapped });
-  };
-
   const applyRow = (row: {
     unlocked_phase?: number | null;
     phase_lock_enabled?: boolean | null;
-    active_mcq?: unknown;
-    mcq_revealed?: boolean | null;
-    custom_mcqs?: unknown;
     mentor_feedback?: string | null;
   } | null) => {
     const defaultLocked = projectId === 'northstar';
@@ -158,15 +101,10 @@ export function subscribeCohortPhaseLock(
         : projectId === 'wispr'
           ? 6
           : 0;
-    const activeMcq = normalizeMcq(row?.active_mcq);
-    const customMcqs = normalizeCustomMcqs(row?.custom_mcqs);
 
     applyRemoteCohortPatch({
       phaseLockEnabled: lockEnabled,
       unlockedPhase,
-      activeMcq,
-      mcqRevealed: Boolean(row?.mcq_revealed),
-      customMcqs,
       mentorFeedback:
         typeof row?.mentor_feedback === 'string' && row.mentor_feedback.trim().length > 0
           ? row.mentor_feedback
@@ -178,17 +116,13 @@ export function subscribeCohortPhaseLock(
       unlockedPhase,
       source: 'supabase',
     });
-
-    void syncOwnMcqResponses(activeMcq?.id ?? null);
   };
 
   const fetchInitial = async () => {
     if (!supabase || !active) return;
     const { data, error } = await supabase
       .from('sr_cohort_state')
-      .select(
-        'unlocked_phase, phase_lock_enabled, active_mcq, mcq_revealed, custom_mcqs, mentor_feedback'
-      )
+      .select('unlocked_phase, phase_lock_enabled, mentor_feedback')
       .eq('cohort', cohort)
       .eq('project_id', projectId)
       .maybeSingle();
@@ -220,9 +154,6 @@ export function subscribeCohortPhaseLock(
               project_id?: string;
               unlocked_phase?: number;
               phase_lock_enabled?: boolean;
-              active_mcq?: unknown;
-              mcq_revealed?: boolean;
-              custom_mcqs?: unknown;
               mentor_feedback?: string | null;
             }
           | undefined;
@@ -232,20 +163,6 @@ export function subscribeCohortPhaseLock(
           return;
         }
         applyRow(row ?? null);
-      }
-    )
-    .on(
-      'postgres_changes',
-      {
-        event: '*',
-        schema: 'public',
-        table: 'sr_mcq_responses',
-        filter: `cohort=eq.${cohort}`,
-      },
-      () => {
-        if (!active) return;
-        const activeMcqId = getCohortState().activeMcq?.id ?? null;
-        void syncOwnMcqResponses(activeMcqId);
       }
     )
     .subscribe();
@@ -552,48 +469,6 @@ export async function saveOutputRecord(params: {
   return { ok: true };
 }
 
-export async function submitLiveMcqResponseRemote(params: {
-  projectId: 'northstar' | 'wispr';
-  mcqId: string;
-  response: LiveMcqResponse;
-}): Promise<SyncResult> {
-  if (!isSupabaseConfigured || !supabase) {
-    submitMcqResponse(params.response);
-    return { ok: true };
-  }
-
-  const auth = getAuthSession();
-  if (!auth.userId || !auth.cohort) {
-    return { ok: false, error: 'Missing LMS authentication or cohort.' };
-  }
-
-  const { error } = await supabase.from('sr_mcq_responses').upsert(
-    {
-      cohort: auth.cohort,
-      project_id: params.projectId,
-      mcq_id: params.mcqId,
-      user_id: auth.userId,
-      learner_name: auth.fullName || params.response.learnerName,
-      team: params.response.team,
-      option: params.response.option,
-      rationale: params.response.rationale,
-    },
-    { onConflict: 'cohort,project_id,mcq_id,user_id' }
-  );
-
-  if (error) {
-    return { ok: false, error: error.message };
-  }
-
-  applyRemoteCohortPatch({
-    responses: [
-      ...getCohortState().responses.filter((r) => r.learnerId !== auth.userId),
-      { ...params.response, learnerId: auth.userId },
-    ],
-  });
-  return { ok: true };
-}
-
 // ============================================================================
 // Instructor Live-Class Data, Phase Controls & Realtime (ADMIN)
 // ============================================================================
@@ -660,11 +535,7 @@ export interface InstructorSplitRow {
 export interface InstructorCohortSnapshot {
   unlockedPhase: number;
   phaseLockEnabled: boolean;
-  activeMcq: LiveMcqQuestion | null;
-  mcqRevealed: boolean;
-  customMcqs: LiveMcqQuestion[];
   mentorFeedback: string | null;
-  mcqResponses: LiveMcqResponse[];
   runs: InstructorLearnerRunRow[];
   decisions: InstructorDecisionRow[];
   splits: InstructorSplitRow[];
@@ -672,8 +543,8 @@ export interface InstructorCohortSnapshot {
 }
 
 export async function fetchAvailableCohorts(): Promise<string[]> {
-  if (!isSupabaseConfigured || !supabase) {
-    return ['Team 1', 'Team 2', 'Team 3', 'Team 4', 'Team 5', 'Team 6'];
+  if (!isSupabaseConfigured || !supabase || !isAuthenticatedAdmin()) {
+    return [];
   }
 
   const set = new Set<string>();
@@ -703,13 +574,16 @@ async function upsertCohortStateFields(
   patch: Record<string, unknown>
 ): Promise<SyncResult> {
   if (!isSupabaseConfigured || !supabase) {
-    return { ok: true };
+    return { ok: false, error: 'Instructor Admin access requires Supabase LMS authentication.' };
+  }
+  if (!isAuthenticatedAdmin()) {
+    return { ok: false, error: 'Instructor Admin access required (ADMIN role).' };
   }
 
   const auth = getAuthSession();
   const { data: existing } = await supabase
     .from('sr_cohort_state')
-    .select('unlocked_phase, phase_lock_enabled, active_mcq, mcq_revealed, custom_mcqs, mentor_feedback')
+    .select('unlocked_phase, phase_lock_enabled, mentor_feedback')
     .eq('cohort', cohort)
     .eq('project_id', projectId)
     .maybeSingle();
@@ -720,9 +594,6 @@ async function upsertCohortStateFields(
       project_id: projectId,
       unlocked_phase: existing?.unlocked_phase ?? (projectId === 'wispr' ? 6 : 0),
       phase_lock_enabled: existing?.phase_lock_enabled ?? (projectId === 'northstar'),
-      active_mcq: existing?.active_mcq ?? null,
-      mcq_revealed: existing?.mcq_revealed ?? false,
-      custom_mcqs: existing?.custom_mcqs ?? [],
       mentor_feedback: existing?.mentor_feedback ?? null,
       ...patch,
       updated_by: auth.userId,
@@ -748,59 +619,6 @@ export async function setRemoteCohortPhaseLock(
   });
 }
 
-export async function pushRemoteLiveMcq(
-  cohort: string,
-  projectId: 'northstar' | 'wispr',
-  mcq: LiveMcqQuestion,
-  isCustom = false
-): Promise<SyncResult> {
-  if (!isSupabaseConfigured || !supabase) {
-    return { ok: true };
-  }
-
-  await supabase
-    .from('sr_mcq_responses')
-    .delete()
-    .eq('cohort', cohort)
-    .eq('project_id', projectId);
-
-  const { data: existing } = await supabase
-    .from('sr_cohort_state')
-    .select('custom_mcqs')
-    .eq('cohort', cohort)
-    .eq('project_id', projectId)
-    .maybeSingle();
-
-  let customMcqs = normalizeCustomMcqs(existing?.custom_mcqs);
-  if (isCustom) {
-    const entry: LiveMcqQuestion = { ...mcq, isCustom: true };
-    customMcqs = [...customMcqs.filter((q) => q.id !== entry.id), entry];
-  }
-
-  return upsertCohortStateFields(cohort, projectId, {
-    active_mcq: mcq,
-    mcq_revealed: false,
-    custom_mcqs: customMcqs,
-  });
-}
-
-export async function revealRemoteLiveMcq(
-  cohort: string,
-  projectId: 'northstar' | 'wispr'
-): Promise<SyncResult> {
-  return upsertCohortStateFields(cohort, projectId, { mcq_revealed: true });
-}
-
-export async function closeRemoteLiveMcq(
-  cohort: string,
-  projectId: 'northstar' | 'wispr'
-): Promise<SyncResult> {
-  return upsertCohortStateFields(cohort, projectId, {
-    active_mcq: null,
-    mcq_revealed: false,
-  });
-}
-
 export async function sendRemoteMentorFeedback(
   cohort: string,
   projectId: 'northstar' | 'wispr',
@@ -819,13 +637,14 @@ export async function fetchInstructorCohortSnapshot(
   if (!isSupabaseConfigured || !supabase) {
     return { ok: false, error: 'Supabase not configured.' };
   }
+  if (!isAuthenticatedAdmin()) {
+    return { ok: false, error: 'Instructor Admin access required (ADMIN role).' };
+  }
 
-  const [stateRes, runsRes, usersRes, splitsRes, mcqRespRes] = await Promise.all([
+  const [stateRes, runsRes, usersRes, splitsRes] = await Promise.all([
     supabase
       .from('sr_cohort_state')
-      .select(
-        'unlocked_phase, phase_lock_enabled, active_mcq, mcq_revealed, custom_mcqs, mentor_feedback'
-      )
+      .select('unlocked_phase, phase_lock_enabled, mentor_feedback')
       .eq('cohort', cohort)
       .eq('project_id', projectId)
       .maybeSingle(),
@@ -840,11 +659,6 @@ export async function fetchInstructorCohortSnapshot(
       p_cohort: cohort,
       p_project_id: projectId,
     }),
-    supabase
-      .from('sr_mcq_responses')
-      .select('user_id, learner_name, team, option, rationale, created_at, mcq_id')
-      .eq('cohort', cohort)
-      .eq('project_id', projectId),
   ]);
 
   if (runsRes.error) {
@@ -974,18 +788,6 @@ export async function fetchInstructorCohortSnapshot(
     pct: Number(s.pct),
   }));
 
-  const activeMcq = normalizeMcq(stateRes.data?.active_mcq);
-  const mcqResponses: LiveMcqResponse[] = (mcqRespRes.data ?? [])
-    .filter((r) => !activeMcq || r.mcq_id === activeMcq.id)
-    .map((r) => ({
-      learnerId: r.user_id,
-      learnerName: r.learner_name,
-      team: r.team,
-      option: r.option as LiveMcqOptionKey,
-      rationale: r.rationale || '',
-      timestamp: r.created_at,
-    }));
-
   const defaultLock = projectId === 'northstar';
   return {
     ok: true,
@@ -1000,15 +802,11 @@ export async function fetchInstructorCohortSnapshot(
         typeof stateRes.data?.phase_lock_enabled === 'boolean'
           ? stateRes.data.phase_lock_enabled
           : defaultLock,
-      activeMcq,
-      mcqRevealed: Boolean(stateRes.data?.mcq_revealed),
-      customMcqs: normalizeCustomMcqs(stateRes.data?.custom_mcqs),
       mentorFeedback:
         typeof stateRes.data?.mentor_feedback === 'string' &&
         stateRes.data.mentor_feedback.trim().length > 0
           ? stateRes.data.mentor_feedback
           : null,
-      mcqResponses,
       runs,
       decisions,
       splits,
@@ -1021,7 +819,7 @@ export function subscribeInstructorCohort(
   cohort: string,
   onUpdate: () => void
 ): () => void {
-  if (!isSupabaseConfigured || !supabase || !cohort) {
+  if (!isSupabaseConfigured || !supabase || !cohort || !isAuthenticatedAdmin()) {
     return () => {};
   }
 
@@ -1057,11 +855,6 @@ export function subscribeInstructorCohort(
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'sr_outputs' },
-      scheduleUpdate
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'sr_mcq_responses', filter: `cohort=eq.${cohort}` },
       scheduleUpdate
     )
     .subscribe();

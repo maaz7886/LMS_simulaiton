@@ -1,4 +1,5 @@
 import { isSupabaseConfigured } from '../lib/supabaseClient';
+import { parseSimRoute } from '../lib/simRouter';
 import { getAuthSession, subscribeAuthSession } from './authSession';
 import {
   CohortLearnerRecord,
@@ -21,14 +22,14 @@ import {
   setRemoteSimulationHooks,
   useSimulationStore,
 } from './useSimulationStore';
-import { useNorthstarPhase1Store } from './useNorthstarPhase1Store';
-import { useNorthstarPhase2Store } from './useNorthstarPhase2Store';
-import { useNorthstarPhase3Store } from './useNorthstarPhase3Store';
-import { useNorthstarPhase4Store } from './useNorthstarPhase4Store';
-import { useNorthstarPhase5Store } from './useNorthstarPhase5Store';
-import { useNorthstarPhase6Store } from './useNorthstarPhase6Store';
-import { useNorthstarPhase7Store } from './useNorthstarPhase7Store';
-import { useNorthstarPhase8Store } from './useNorthstarPhase8Store';
+import { computePhase1Totals, useNorthstarPhase1Store } from './useNorthstarPhase1Store';
+import { computePhase2Totals, useNorthstarPhase2Store } from './useNorthstarPhase2Store';
+import { computePhase3Totals, useNorthstarPhase3Store } from './useNorthstarPhase3Store';
+import { computePhase4Totals, useNorthstarPhase4Store } from './useNorthstarPhase4Store';
+import { computePhase5Totals, useNorthstarPhase5Store } from './useNorthstarPhase5Store';
+import { computePhase6Totals, useNorthstarPhase6Store } from './useNorthstarPhase6Store';
+import { computePhase7Totals, useNorthstarPhase7Store } from './useNorthstarPhase7Store';
+import { computePhase8Totals, useNorthstarPhase8Store } from './useNorthstarPhase8Store';
 
 type PhaseStoreTuple = {
   phase: number;
@@ -171,6 +172,7 @@ let activeAbort: AbortController | null = null;
 let cohortUnsub: (() => void) | null = null;
 let storeUnsubs: Array<() => void> = [];
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
+let posCheckpointTimer: ReturnType<typeof setInterval> | null = null;
 
 let lastCoreHash = '';
 let lastCoreDecisionsSeen = new Set<string>();
@@ -193,11 +195,74 @@ function resolveEffectiveNorthstarPhase(): number {
   return Math.max(1, Math.min(8, core.currentPhase));
 }
 
+function resolveActiveSceneAndScore(effectivePhase: number): {
+  activeScene: number;
+  score: number;
+} {
+  const s = useSimulationStore.getState();
+  if (s.activeProject !== 'northstar') {
+    return { activeScene: Math.max(1, s.currentPhase), score: s.progress };
+  }
+  switch (effectivePhase) {
+    case 1: {
+      const p1 = useNorthstarPhase1Store.getState();
+      return { activeScene: p1.scene, score: computePhase1Totals(p1).total };
+    }
+    case 2: {
+      const p2 = useNorthstarPhase2Store.getState();
+      return { activeScene: p2.scene, score: computePhase2Totals(p2).total };
+    }
+    case 3: {
+      const p3 = useNorthstarPhase3Store.getState();
+      return { activeScene: p3.scene, score: computePhase3Totals(p3).total };
+    }
+    case 4: {
+      const p4 = useNorthstarPhase4Store.getState();
+      return { activeScene: p4.scene, score: computePhase4Totals(p4).total };
+    }
+    case 5: {
+      const p5 = useNorthstarPhase5Store.getState();
+      return { activeScene: p5.scene, score: computePhase5Totals(p5).total };
+    }
+    case 6: {
+      const p6 = useNorthstarPhase6Store.getState();
+      return { activeScene: p6.scene, score: computePhase6Totals(p6).total };
+    }
+    case 7: {
+      const p7 = useNorthstarPhase7Store.getState();
+      return { activeScene: p7.scene, score: computePhase7Totals(p7).total };
+    }
+    case 8: {
+      const p8 = useNorthstarPhase8Store.getState();
+      return { activeScene: p8.scene, score: computePhase8Totals(p8).total };
+    }
+    default:
+      return { activeScene: 1, score: s.progress };
+  }
+}
+
+function syncMovedPlayerPositionToStore(): boolean {
+  const curr = useSimulationStore.getState();
+  const [sx, , sz] = curr.playerPos;
+  const dist = Math.hypot(playerPositionRef.x - sx, playerPositionRef.z - sz);
+  if (dist <= 0.15) return false;
+  useSimulationStore.setState({
+    playerPos: [
+      Number(playerPositionRef.x.toFixed(2)),
+      0,
+      Number(playerPositionRef.z.toFixed(2)),
+    ],
+    playerFacing: Number((playerPositionRef.facing || 0).toFixed(3)),
+  });
+  return true;
+}
+
 function buildKpiPayload(): Record<string, unknown> {
   const s = useSimulationStore.getState();
   const auth = getAuthSession();
   const latest = s.decisionLog[s.decisionLog.length - 1];
   const effectivePhase = resolveEffectiveNorthstarPhase();
+  const { activeScene, score } = resolveActiveSceneAndScore(effectivePhase);
   return {
     resolutionTime: s.researchTime,
     pricePerComplaint: s.costPerComplaint,
@@ -208,6 +273,9 @@ function buildKpiPayload(): Record<string, unknown> {
     teamMorale: s.morale,
     wrongFraudDecisions: s.privacyBreaches,
     progress: s.progress,
+    score,
+    activeScene,
+    playerPos: s.playerPos,
     phaseLabel:
       s.activeProject === 'northstar' && effectivePhase > 1
         ? `Phase ${effectivePhase}`
@@ -375,13 +443,66 @@ function collectStructuredOutputForPhase(
   return null;
 }
 
+function resetAllStoresToCleanBaseline(projectId: ProjectId = useSimulationStore.getState().activeProject): void {
+  isHydrating = true;
+  try {
+    const defaults = getInitialCoreSnapshot(projectId);
+    const currCust = useSimulationStore.getState().playerCustomization;
+    const urlRoute =
+      typeof window !== 'undefined'
+        ? parseSimRoute(window.location.pathname, window.location.search)
+        : null;
+    useSimulationStore.setState({
+      ...defaults,
+      activeProject: projectId,
+      screen: urlRoute?.screen ?? 'intro',
+      playerCustomization: {
+        ...currCust,
+        displayName: 'PM Learner',
+      },
+      learnerTeam: 'Team 1',
+      playerPath: [],
+      pendingInteractionChar: null,
+      activeDialogueNodeId: null,
+    });
+    playerPositionRef.x = PM_DESK_SEAT[0];
+    playerPositionRef.z = PM_DESK_SEAT[2];
+    playerPositionRef.facing = 0;
+
+    for (const ps of PHASE_STORES) {
+      ps.setState(structuredClone(INITIAL_PHASE_BASELINES[ps.phase]));
+      lastPhaseHashes[ps.phase] = JSON.stringify(INITIAL_PHASE_BASELINES[ps.phase]);
+    }
+    lastCoreDecisionsSeen = new Set();
+    recordedPhaseAnswerKeys.clear();
+    sentStructuredOutputs.clear();
+    dirtyPhases.clear();
+    coreDirty = false;
+  } finally {
+    isHydrating = false;
+  }
+}
+
 export async function flushRemoteStateNow(): Promise<void> {
   if (flushTimer) {
     clearTimeout(flushTimer);
     flushTimer = null;
   }
 
-  if (!isSupabaseSyncActive() || !activeRunId || isHydrating) return;
+  const auth = getAuthSession();
+  if (
+    !isSupabaseSyncActive() ||
+    !activeRunId ||
+    !activeUserLoaded ||
+    auth.userId !== activeUserLoaded ||
+    isHydrating
+  ) {
+    return;
+  }
+
+  if (syncMovedPlayerPositionToStore()) {
+    coreDirty = true;
+  }
 
   const coreState = useSimulationStore.getState();
   const effectivePhase = resolveEffectiveNorthstarPhase();
@@ -574,8 +695,21 @@ function scheduleFlush(immediate = false) {
 function armStoreListeners() {
   for (const unsub of storeUnsubs) unsub();
   storeUnsubs = [];
+  if (posCheckpointTimer) {
+    clearInterval(posCheckpointTimer);
+    posCheckpointTimer = null;
+  }
 
   if (!isSupabaseSyncActive()) return;
+
+  // Periodic checkpoint: only syncs 3D player position if avatar moved since last save
+  posCheckpointTimer = setInterval(() => {
+    if (isHydrating || !isSupabaseSyncActive() || !activeRunId) return;
+    if (syncMovedPlayerPositionToStore()) {
+      coreDirty = true;
+      scheduleFlush(false);
+    }
+  }, 12000);
 
   storeUnsubs.push(
     useSimulationStore.subscribe((state) => {
@@ -626,9 +760,12 @@ async function bootstrapProjectSession(
       cohortUnsub();
       cohortUnsub = null;
     }
+    for (const unsub of storeUnsubs) unsub();
+    storeUnsubs = [];
     activeRunId = null;
     activeUserLoaded = null;
     activeProjectLoaded = null;
+    resetAllStoresToCleanBaseline(projectId);
     updateSyncStatus({ phase: 'idle', runId: null });
     return;
   }
@@ -646,6 +783,15 @@ async function bootstrapProjectSession(
   const controller = new AbortController();
   activeAbort = controller;
 
+  // Enforce strict per-user isolation: wipe any prior user's in-memory state before fetching new user's run
+  const targetUserId = auth.userId;
+  activeRunId = null;
+  activeUserLoaded = null;
+  activeProjectLoaded = null;
+  for (const unsub of storeUnsubs) unsub();
+  storeUnsubs = [];
+  resetAllStoresToCleanBaseline(projectId);
+
   if (cohortUnsub) {
     cohortUnsub();
     cohortUnsub = null;
@@ -660,7 +806,7 @@ async function bootstrapProjectSession(
     }
   });
 
-  updateSyncStatus({ phase: 'hydrating', error: null, phaseLockedError: null });
+  updateSyncStatus({ phase: 'hydrating', runId: null, error: null, phaseLockedError: null });
 
   const initialCore = getInitialCoreSnapshot(projectId);
   const res = await ensureLearnerRun({
@@ -680,7 +826,7 @@ async function bootstrapProjectSession(
     signal: controller.signal,
   });
 
-  if (controller.signal.aborted) return;
+  if (controller.signal.aborted || getAuthSession().userId !== targetUserId) return;
 
   if (!res.ok || !res.data) {
     updateSyncStatus({
@@ -703,12 +849,19 @@ async function bootstrapProjectSession(
 
   isHydrating = true;
   try {
-    // 1. Hydrate core store from DB (or clean defaults for a fresh run)
+    // 1. Hydrate core store from DB while honoring explicit URL route screen ('intro' vs 'office')
     const defaults = getInitialCoreSnapshot(projectId);
+    const urlRoute =
+      typeof window !== 'undefined'
+        ? parseSimRoute(window.location.pathname, window.location.search)
+        : null;
+    const currentScreen = useSimulationStore.getState().screen;
+    const resolvedScreen = urlRoute?.screen ?? currentScreen ?? 'intro';
     const mergedCore: Record<string, unknown> = {
       ...defaults,
       ...(run.simState && Object.keys(run.simState).length > 0 ? run.simState : {}),
       activeProject: projectId,
+      screen: resolvedScreen,
       runMode: run.runMode,
       playerPath: [],
       pendingInteractionChar: null,
@@ -854,19 +1007,45 @@ export function initRemotePersistence(): () => void {
 
   const unsubAuth = subscribeAuthSession((auth) => {
     if (auth.status === 'authenticated' && auth.userId) {
+      const currStore = useSimulationStore.getState();
+      if (
+        (auth.fullName && currStore.playerCustomization.displayName !== auth.fullName) ||
+        (auth.cohort && currStore.learnerTeam !== auth.cohort)
+      ) {
+        useSimulationStore.setState({
+          ...(auth.fullName
+            ? {
+                playerCustomization: {
+                  ...currStore.playerCustomization,
+                  displayName: auth.fullName,
+                },
+              }
+            : {}),
+          ...(auth.cohort ? { learnerTeam: auth.cohort } : {}),
+        });
+      }
       const proj = useSimulationStore.getState().activeProject;
       void bootstrapProjectSession(proj, false);
     } else if (auth.status === 'unauthenticated') {
+      if (activeAbort) {
+        activeAbort.abort();
+        activeAbort = null;
+      }
       if (cohortUnsub) {
         cohortUnsub();
         cohortUnsub = null;
+      }
+      if (posCheckpointTimer) {
+        clearInterval(posCheckpointTimer);
+        posCheckpointTimer = null;
       }
       for (const unsub of storeUnsubs) unsub();
       storeUnsubs = [];
       activeRunId = null;
       activeUserLoaded = null;
       activeProjectLoaded = null;
-      updateSyncStatus({ phase: 'idle', runId: null });
+      resetAllStoresToCleanBaseline();
+      updateSyncStatus({ phase: 'idle', runId: null, error: null, phaseLockedError: null });
     } else if (auth.status === 'local_fallback') {
       const proj = useSimulationStore.getState().activeProject;
       if (cohortUnsub) cohortUnsub();
@@ -891,6 +1070,10 @@ export function initRemotePersistence(): () => void {
   return () => {
     unsubAuth();
     if (cohortUnsub) cohortUnsub();
+    if (posCheckpointTimer) {
+      clearInterval(posCheckpointTimer);
+      posCheckpointTimer = null;
+    }
     for (const unsub of storeUnsubs) unsub();
     if (typeof window !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange);

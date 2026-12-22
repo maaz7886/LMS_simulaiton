@@ -1,6 +1,9 @@
 import { jsPDF } from 'jspdf';
 import {
   PHASE2_CERTIFICATIONS,
+  PHASE2_CHARTER_BLOCKS,
+  PHASE2_DECISIONS,
+  PHASE2_MCQS,
   PHASE2_STAKEHOLDERS,
 } from '../data/northstarPhase2Data';
 import {
@@ -39,7 +42,7 @@ export function downloadNorthstarPhase2Pdf(state: NorthstarPhase2State, learnerN
   };
 
   const totals = computePhase2Totals(state);
-  const c = state.charter;
+  const blocks = state.charterBlocks ?? { q28: '', q29: '', q30: '' };
 
   doc.setFillColor(6, 78, 59);
   doc.rect(0, 0, pageWidth, 84, 'F');
@@ -57,44 +60,46 @@ export function downloadNorthstarPhase2Pdf(state: NorthstarPhase2State, learnerN
   doc.text(`Sahyadri Tech (Pune) · Generated: ${new Date().toLocaleString()}`, margin, 72);
 
   y = 108;
-  addLine('1. Phase 2 Scorecard Summary', 13, true, [6, 78, 59]);
+  addLine('1. Phase 2 Scorecard Summary (30 Items · 100 Marks)', 13, true, [6, 78, 59]);
   addLine(
-    `Total Score: ${totals.total}/100 (${totals.band}) | MCQs: ${totals.mcqPoints}/25 | Stakeholders: ${totals.investigationPoints}/20 | Decisions: ${totals.decisionPoints}/15 | Charter: ${totals.charterPoints}/40`
+    `Total Score: ${totals.total}/100 (${totals.band}) | Initiation (Q1–Q5): ${totals.initiationPoints}/25 | Stakeholders (Q6–Q15): ${totals.stakeholderPoints}/20 | Decisions (Q16–Q27): ${totals.decisionPoints}/15 | Charter (Q28–Q30): ${totals.charterPoints}/40*`
   );
+  addLine('*Charter blocks are provisionally scored pending instructor verification.', 8.5, false, [90, 90, 90]);
   y += 6;
 
-  addLine(`2. Project Charter (${c.approvalStatus})`, 13, true, [6, 78, 59]);
-  const charterFields: [string, string][] = [
-    ['Project Name', c.projectName],
-    ['Business Justification', c.businessJustification],
-    ['Problem Statement', c.problemStatement],
-    ['Project Objectives', c.objectives],
-    ['In-Scope Activities', c.inScope],
-    ['Out-of-Scope Activities', c.outOfScope],
-    ['Success Metrics', c.successMetrics],
-    ['Key Stakeholders', c.keyStakeholders],
-    ['High-Level Requirements', c.highLevelRequirements],
-    ['High-Level Risks', c.highLevelRisks],
-    ['Assumptions & Constraints', c.assumptionsConstraints],
-    ['Timeline & Milestones', c.timelineMilestones],
-    ['Project Sponsor & PM', c.sponsorAndPm],
-  ];
-  charterFields.forEach(([label, val]) => {
-    addLine(`• ${label}: ${val?.trim() || 'Not provided'}`, 9.5);
+  addLine(`2. Project Charter — Q28–Q30 (${state.charter.approvalStatus})`, 13, true, [6, 78, 59]);
+  PHASE2_CHARTER_BLOCKS.forEach((b) => {
+    ensureSpace(64);
+    const pts = state.charterRubric?.breakdown?.[b.key];
+    addLine(`${b.title} (${pts !== undefined ? `${pts}/${b.maxPoints} provisional` : `${b.maxPoints} marks`})`, 10.5, true, [15, 118, 110]);
+    addLine(blocks[b.key]?.trim() || 'Not provided', 9.5);
+    y += 4;
+  });
+
+  addLine('3. Scenario & Decision Responses (Q1–Q27)', 13, true, [6, 78, 59]);
+  PHASE2_MCQS.forEach((m) => {
+    const a = state.mcqAnswers[m.id];
+    ensureSpace(22);
+    addLine(`${m.title}: ${a?.latestAttempt ? `Option ${a.latestAttempt} [${a.isCorrectLatest ? 'Aligned' : 'Needs Review'}]` : 'Not attempted'}`, 8.5);
+  });
+  PHASE2_DECISIONS.forEach((d) => {
+    const a = state.decisionAnswers[d.id];
+    ensureSpace(22);
+    addLine(`${d.title}: ${a?.latestAttempt ? `Option ${a.latestAttempt} [${a.isCorrectLatest ? 'Aligned' : 'Needs Review'}]` : 'Not attempted'}`, 8.5);
   });
   y += 6;
 
-  addLine('3. Stakeholder Register', 13, true, [6, 78, 59]);
+  addLine('4. Stakeholder Register (Guided Evidence)', 13, true, [6, 78, 59]);
   PHASE2_STAKEHOLDERS.forEach((st) => {
     const asked = st.questions.filter((q) => state.interviewedQuestions[`${st.id}_${q.id}`]).length;
     addLine(
-      `• ${st.name} (${st.role}) — ${st.perspective} | Interviewed: ${asked}/${st.questions.length} | Expectations: ${st.primaryExpectations}`,
+      `• ${st.name} (${st.role}) — ${st.perspective} | Explored: ${asked}/${st.questions.length} | Expectations: ${st.primaryExpectations}`,
       9
     );
   });
   y += 6;
 
-  addLine(`4. Investigation Notes (${state.notes.length})`, 13, true, [6, 78, 59]);
+  addLine(`5. Investigation Notes (${state.notes.length})`, 13, true, [6, 78, 59]);
   if (state.notes.length === 0) {
     addLine('No Phase 2 notes saved.', 9.5);
   } else {
@@ -102,7 +107,7 @@ export function downloadNorthstarPhase2Pdf(state: NorthstarPhase2State, learnerN
   }
   y += 6;
 
-  addLine('5. Certification Outcomes (4 Official Certifications)', 13, true, [6, 78, 59]);
+  addLine('6. Certification Outcomes (4 Official Certifications)', 13, true, [6, 78, 59]);
   PHASE2_CERTIFICATIONS.forEach((cert) => {
     addLine(
       `• ${cert.name} [${cert.awardedInPhase2 ? 'Evidence Demonstrated in Phase 2' : 'Context Only — Phase 3 Locked'}]: ${cert.outcome}`,

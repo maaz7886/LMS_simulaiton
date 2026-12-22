@@ -117,7 +117,7 @@ const Phase4McqCard: React.FC<{ q: Phase4Mcq }> = ({ q }) => {
 export const NorthstarPhase4Overlay: React.FC = () => {
   const activeProject = useSimulationStore((s) => s.activeProject);
   const learnerName =
-    useSimulationStore((s) => s.playerCustomization.displayName) || 'Maaz Patel';
+    useSimulationStore((s) => s.playerCustomization.displayName) || 'PM Learner';
   const interactWithCharacter = useSimulationStore((s) => s.interactWithCharacter);
   const walkToPoint = useSimulationStore((s) => s.walkToPoint);
 

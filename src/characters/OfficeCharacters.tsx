@@ -614,10 +614,15 @@ const SculptedHuman: React.FC<{
         </group>
       </group>
 
-      {/* Minimal Indicator (Hidden during conversation to keep scene clean) */}
-      {!activeDialogueNodeId && (isMissionTarget || isCompleted || hovered) && (
+      {/* Minimal Indicator & Player Name Badge (Hidden during conversation to keep scene clean) */}
+      {!activeDialogueNodeId && (isPlayer || isMissionTarget || isCompleted || hovered) && (
         <Html position={[0, 1.98, 0]} center distanceFactor={15} zIndexRange={[10, 0]}>
           <div className="flex flex-col items-center gap-0.5 pointer-events-none select-none">
+            {isPlayer && (
+              <span className="px-2.5 py-0.5 rounded-full bg-[#064E3B] text-[#FFD43B] text-[10px] font-bold whitespace-nowrap shadow border border-[#FFD43B]/40">
+                {displayName}
+              </span>
+            )}
             {isMissionTarget && (
               <span className="w-6 h-6 rounded-full bg-[#FFD43B] text-[#17211C] font-black text-xs flex items-center justify-center shadow-md animate-bounce border border-[#17211C]/20">
                 !
@@ -628,7 +633,7 @@ const SculptedHuman: React.FC<{
                 ✓
               </span>
             )}
-            {hovered && (
+            {hovered && !isPlayer && (
               <span className="px-2 py-0.5 rounded-full bg-[#17211C]/90 text-white text-[10px] font-semibold whitespace-nowrap shadow">
                 {displayName} · {char.role}
               </span>

@@ -29,15 +29,18 @@ import {
   PHASE1_DOCUMENTS,
   PHASE1_MCQS,
   PHASE1_PROCESS_MAP_ROWS,
+  PHASE1_SHORT_ANSWERS,
   PHASE1_TICKETS,
   PHASE1_TIMING_DATA,
   Phase1Mcq,
+  Phase1ShortAnswer,
   TicketId,
   WorkflowStepIndex,
 } from '../data/northstarPhase1Data';
 import { isCohortPhaseUnlocked } from '../store/cohortSync';
 import {
   computePhase1Totals,
+  scorePhase1ShortAnswer,
   useNorthstarPhase1Store,
 } from '../store/useNorthstarPhase1Store';
 import { useNorthstarPhase2Store } from '../store/useNorthstarPhase2Store';
@@ -52,12 +55,19 @@ const McqInlineCard: React.FC<{ q: Phase1Mcq }> = ({ q }) => {
   const submitMcq = useNorthstarPhase1Store((s) => s.submitMcq);
   const picked = ans?.latestAttempt ?? null;
   const ok = ans?.isCorrectLatest ?? false;
+  const earned = ok
+    ? ans?.isCorrectFirstTry
+      ? q.points
+      : q.points > 1
+      ? Math.max(1, q.points - 1)
+      : 1
+    : 0;
 
   return (
     <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[10px] font-mono uppercase tracking-wider font-bold text-[#0F766E]">
-          {q.title} · {q.points} pts · {q.competencyLabel}
+          {q.title} · {q.points} {q.points === 1 ? 'pt' : 'pts'} · {q.competencyLabel}
         </span>
         {ans && (
           <span
@@ -65,7 +75,7 @@ const McqInlineCard: React.FC<{ q: Phase1Mcq }> = ({ q }) => {
               ok ? 'bg-emerald-100 text-[#064E3B]' : 'bg-amber-100 text-amber-800'
             }`}
           >
-            {ok ? (ans.isCorrectFirstTry ? `+${q.points} pts` : `+${Math.max(3, q.points - 1)} pts`) : 'Revise'}
+            {ok ? `+${earned} ${earned === 1 ? 'pt' : 'pts'}` : 'Revise'}
           </span>
         )}
       </div>
@@ -96,11 +106,47 @@ const McqInlineCard: React.FC<{ q: Phase1Mcq }> = ({ q }) => {
           );
         })}
       </div>
-      {ans && (
+      {ans && picked && (
         <p className={`text-[11px] font-medium ${ok ? 'text-[#064E3B]' : 'text-amber-800'}`}>
-          {ok ? q.correctFeedback : q.incorrectFeedback}
+          {ok ? q.correctFeedback : q.optionExplanations[picked]}
         </p>
       )}
+    </div>
+  );
+};
+
+const ShortAnswerCard: React.FC<{ q: Phase1ShortAnswer }> = ({ q }) => {
+  const value = useNorthstarPhase1Store((s) => s.shortAnswers?.[q.id] ?? '');
+  const submitShortAnswer = useNorthstarPhase1Store((s) => s.submitShortAnswer);
+  const evalRes = scorePhase1ShortAnswer(q.id, value);
+  const ready = value.trim().length >= 15;
+
+  return (
+    <div className="bg-slate-50 border border-[#0F766E]/30 rounded-xl p-4 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[10px] font-mono uppercase tracking-wider font-bold text-[#0F766E]">
+          {q.title} · {q.points} pts (Provisional) · {q.competencyLabel}
+        </span>
+        <span
+          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+            ready ? 'bg-emerald-100 text-[#064E3B]' : 'bg-slate-200 text-slate-600'
+          }`}
+        >
+          {ready ? `Provisional ${evalRes.score}/${q.points}` : 'Response Required'}
+        </span>
+      </div>
+      <p className="text-xs font-bold text-slate-900">{q.prompt}</p>
+      <p className="text-[11px] text-slate-500">{q.guidanceHint}</p>
+      <textarea
+        rows={3}
+        value={value}
+        onChange={(e) => submitShortAnswer(q.id, e.target.value)}
+        placeholder="Write a concise, evidence-based answer (2–4 sentences)..."
+        className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs focus:outline-none focus:border-[#0F766E]"
+      />
+      <p className="text-[10px] text-slate-500">
+        Provisional keyword check only — final short-answer marks are verified by your instructor.
+      </p>
     </div>
   );
 };
@@ -127,9 +173,10 @@ export const NorthstarPhase1Overlay: React.FC = () => {
   const [hoursInput, setHoursInput] = useState<string>(() => String(p1.calculatorHours ?? 1000));
   const [showShadowWarn, setShowShadowWarn] = useState(false);
   const [justifications, setJustifications] = useState<Record<string, string>>({
-    dec1: p1.decisionAnswers.dec1?.justification ?? '',
-    dec2: p1.decisionAnswers.dec2?.justification ?? '',
-    dec3: p1.decisionAnswers.dec3?.justification ?? '',
+    p1_q21: p1.decisionAnswers.p1_q21?.justification ?? '',
+    p1_q22: p1.decisionAnswers.p1_q22?.justification ?? '',
+    p1_q23: p1.decisionAnswers.p1_q23?.justification ?? '',
+    p1_q24: p1.decisionAnswers.p1_q24?.justification ?? '',
   });
 
   useEffect(() => {
@@ -191,14 +238,14 @@ export const NorthstarPhase1Overlay: React.FC = () => {
       : p1.scene === 4
       ? 'Walk to Meera Iyer (Ops Floor)'
       : p1.scene === 5
-      ? 'Open Your PM Desk (4×4 Map)'
+      ? 'Open Your PM Desk (As-Is Map)'
       : p1.scene === 6
       ? 'Walk to Ravi Menon (Debrief)'
       : 'View Phase 1 Scorecard';
 
   return (
     <>
-      {/* Floating Phase 1 Action Pill (Top Center below HUD, clears bottom toolbar & CTA) */}
+      {/* Floating Phase 1 Action Pill */}
       <div className="fixed top-16 sm:top-[68px] left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100vw-1.5rem)] flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 bg-white/95 backdrop-blur-md border border-[#064E3B]/20 shadow-lg rounded-2xl px-2.5 sm:px-3.5 py-1.5">
         <span className="px-2.5 py-1 rounded-lg bg-[#064E3B] text-[#FFD43B] text-[11px] font-bold">
           Phase 1 · Scene 0{p1.scene}
@@ -253,7 +300,7 @@ export const NorthstarPhase1Overlay: React.FC = () => {
         })()}
       </div>
 
-      {/* Scene 01 Assignment Notification Banner (until accepted) */}
+      {/* Scene 01 Assignment Notification Banner */}
       {p1.scene === 1 && !p1.assignmentAccepted && p1.activeDrawer === null && (
         <div className="fixed top-32 sm:top-28 right-4 z-30 max-w-sm bg-white border-2 border-[#064E3B]/30 rounded-2xl p-4 shadow-xl space-y-3">
           <div className="flex items-start justify-between gap-2">
@@ -303,15 +350,15 @@ export const NorthstarPhase1Overlay: React.FC = () => {
             <div className="px-5 py-3.5 bg-[#064E3B] text-white flex items-center justify-between gap-3 shrink-0">
               <div>
                 <span className="text-[10px] font-mono uppercase tracking-wider text-[#FFD43B]">
-                  Northstar Bank · Phase 1 (Understanding the Existing Business)
+                  Northstar Bank · Phase 1 — Business Discovery (24 Items · 100 Marks)
                 </span>
                 <h2 className="text-base font-bold">
-                  {p1.activeDrawer === 'ravi_docs' && 'Scene 02 · Ravi Menon’s Cabin — Client & Contract Briefs'}
-                  {p1.activeDrawer === 'vikram_finance' && 'Scene 03 · Finance Desk — Vikram Shah (Hourly Economics)'}
-                  {p1.activeDrawer === 'meera_floor' && 'Scene 04 · Complaint Delivery Floor — Shadow Meera Iyer'}
-                  {p1.activeDrawer === 'pm_workstation' && 'Scene 05 · Your PM Desk — 4×4 As-Is Process Map'}
-                  {p1.activeDrawer === 'ravi_debrief' && 'Scene 06 · Ravi Menon Debrief — Managerial Decisions'}
-                  {p1.activeDrawer === 'phase1_complete' && 'Scene 07 · Phase 1 Complete & PDF Deliverable'}
+                  {p1.activeDrawer === 'ravi_docs' && 'Scene 02 · Ravi Menon’s Cabin — Client Briefs & Q1–Q2'}
+                  {p1.activeDrawer === 'vikram_finance' && 'Scene 03 · Finance Desk — Vikram Shah & Q3–Q4'}
+                  {p1.activeDrawer === 'meera_floor' && 'Scene 04 · Complaint Delivery Floor — Meera Iyer & Q5–Q16'}
+                  {p1.activeDrawer === 'pm_workstation' && 'Scene 05 · Your PM Desk — As-Is Process Map (Q17–Q20)'}
+                  {p1.activeDrawer === 'ravi_debrief' && 'Scene 06 · Ravi Menon Debrief — Managerial Decisions (Q21–Q24)'}
+                  {p1.activeDrawer === 'phase1_complete' && 'Scene 07 · Phase 1 Complete & Business Discovery Report'}
                   {p1.activeDrawer === 'notes_drawer' && 'Investigation Notes & Field Evidence'}
                 </h2>
               </div>
@@ -333,15 +380,15 @@ export const NorthstarPhase1Overlay: React.FC = () => {
 
             {/* Drawer Body */}
             <div className="p-5 overflow-y-auto space-y-4 flex-1 text-slate-800">
-              {/* SCENE 02: RAVI DOCS */}
+              {/* SCENE 02: RAVI DOCS + Q1–Q2 */}
               {p1.activeDrawer === 'ravi_docs' && (() => {
                 const doc = PHASE1_DOCUMENTS.find((d) => d.id === activeDoc) ?? PHASE1_DOCUMENTS[0];
-                const mcq1 = PHASE1_MCQS.find((m) => m.id === 'mcq1')!;
-                const mcq2 = PHASE1_MCQS.find((m) => m.id === 'mcq2')!;
+                const q1 = PHASE1_MCQS.find((m) => m.id === 'p1_q1')!;
+                const q2 = PHASE1_MCQS.find((m) => m.id === 'p1_q2')!;
                 const ready =
                   p1.reviewedDocs.length >= 3 &&
-                  p1.mcqAnswers.mcq1?.isCorrectLatest &&
-                  p1.mcqAnswers.mcq2?.isCorrectLatest;
+                  Boolean(p1.mcqAnswers.p1_q1?.isCorrectLatest) &&
+                  Boolean(p1.mcqAnswers.p1_q2?.isCorrectLatest);
 
                 return (
                   <div className="space-y-4">
@@ -401,12 +448,12 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                       ))}
                     </div>
 
-                    <McqInlineCard q={mcq1} />
-                    <McqInlineCard q={mcq2} />
+                    <McqInlineCard q={q1} />
+                    <McqInlineCard q={q2} />
 
                     <div className="flex items-center justify-between pt-2 border-t border-slate-200">
                       <span className="text-xs text-slate-500">
-                        Docs reviewed: {p1.reviewedDocs.length}/3
+                        Docs reviewed: {p1.reviewedDocs.length}/3 · Answer Q1–Q2 accurately to proceed
                       </span>
                       <button
                         type="button"
@@ -430,10 +477,10 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                 );
               })()}
 
-              {/* SCENE 03: VIKRAM FINANCE */}
+              {/* SCENE 03: VIKRAM FINANCE + Q3–Q4 */}
               {p1.activeDrawer === 'vikram_finance' && (() => {
-                const mcq3 = PHASE1_MCQS.find((m) => m.id === 'mcq3')!;
-                const mcq4 = PHASE1_MCQS.find((m) => m.id === 'mcq4')!;
+                const q3 = PHASE1_MCQS.find((m) => m.id === 'p1_q3')!;
+                const q4 = PHASE1_MCQS.find((m) => m.id === 'p1_q4')!;
                 const safeHours =
                   Number.isFinite(p1.calculatorHours) && p1.calculatorHours >= 0
                     ? p1.calculatorHours
@@ -443,8 +490,8 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                 const gp = Math.round(safeHours * 17 * 100) / 100;
                 const ready =
                   p1.reviewedFinance &&
-                  p1.mcqAnswers.mcq3?.isCorrectLatest &&
-                  p1.mcqAnswers.mcq4?.isCorrectLatest;
+                  Boolean(p1.mcqAnswers.p1_q3?.isCorrectLatest) &&
+                  Boolean(p1.mcqAnswers.p1_q4?.isCorrectLatest);
 
                 return (
                   <div className="space-y-4">
@@ -473,11 +520,7 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                                   return;
                                 }
                                 const parsed = Number(raw);
-                                if (!Number.isFinite(parsed)) {
-                                  p1.setCalculatorHours(0);
-                                  return;
-                                }
-                                if (parsed < 0) {
+                                if (!Number.isFinite(parsed) || parsed < 0) {
                                   setHoursInput('0');
                                   p1.setCalculatorHours(0);
                                   return;
@@ -541,10 +584,13 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                       </div>
                     </div>
 
-                    <McqInlineCard q={mcq3} />
-                    <McqInlineCard q={mcq4} />
+                    <McqInlineCard q={q3} />
+                    <McqInlineCard q={q4} />
 
-                    <div className="flex items-center justify-end pt-2 border-t border-slate-200">
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                      <span className="text-xs text-slate-500">
+                        Use the calculator and answer Q3–Q4 accurately to proceed
+                      </span>
                       <button
                         type="button"
                         disabled={!ready}
@@ -567,40 +613,78 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                 );
               })()}
 
-              {/* SCENE 04: MEERA COMPLAINT FLOOR */}
+              {/* SCENE 04: MEERA COMPLAINT FLOOR + Q5–Q16 */}
               {p1.activeDrawer === 'meera_floor' && (() => {
                 const ticket = PHASE1_TICKETS.find((t) => t.id === activeTicketId) ?? PHASE1_TICKETS[0];
                 const step = ticket.steps[activeStepIdx];
                 const q = step.questions.find((x) => x.id === activeQId) ?? step.questions[0];
-                const mcq5 = PHASE1_MCQS.find((m) => m.id === 'mcq5')!;
                 const exploredSteps = Object.values(p1.investigatedTickets).reduce((a, b) => a + b.length, 0);
+
+                const ticketMcqs = PHASE1_MCQS.filter(
+                  (m) => m.part === 'investigation' && m.ticketId === activeTicketId
+                );
+                const ticketShort = PHASE1_SHORT_ANSWERS.find((sa) => sa.ticketId === activeTicketId);
+
+                const allInvMcqs = PHASE1_MCQS.filter((m) => m.part === 'investigation');
+                const solvedInvMcqs = allInvMcqs.filter((m) => Boolean(p1.mcqAnswers[m.id]?.isCorrectLatest)).length;
+                const doneShortCount = PHASE1_SHORT_ANSWERS.filter(
+                  (sa) => (p1.shortAnswers?.[sa.id] ?? '').trim().length >= 15
+                ).length;
+
+                const ready =
+                  exploredSteps >= 3 &&
+                  solvedInvMcqs === allInvMcqs.length &&
+                  doneShortCount === PHASE1_SHORT_ANSWERS.length;
+
+                const ticketCompletion = (tid: TicketId) => {
+                  const mcqsForT = allInvMcqs.filter((m) => m.ticketId === tid);
+                  const saForT = PHASE1_SHORT_ANSWERS.find((sa) => sa.ticketId === tid);
+                  const done =
+                    mcqsForT.filter((m) => Boolean(p1.mcqAnswers[m.id]?.isCorrectLatest)).length +
+                    (saForT && (p1.shortAnswers?.[saForT.id] ?? '').trim().length >= 15 ? 1 : 0);
+                  return { done, total: mcqsForT.length + (saForT ? 1 : 0) };
+                };
 
                 return (
                   <div className="space-y-4">
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {PHASE1_TICKETS.map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => {
-                            setActiveTicketId(t.id);
-                            setActiveStepIdx(0);
-                            p1.recordTicketStep(t.id, 0);
-                          }}
-                          className={`text-left p-3 rounded-xl border text-xs cursor-pointer ${
-                            t.id === activeTicketId
-                              ? 'border-2 border-[#064E3B] bg-emerald-50/40'
-                              : 'border-slate-200 bg-white'
-                          }`}
-                        >
-                          <div className="flex justify-between font-bold">
-                            <span className="text-[#064E3B]">{t.id}</span>
-                            <span>{t.amount}</span>
-                          </div>
-                          <p className="font-semibold text-slate-900 mt-0.5">{t.category}</p>
-                          <p className="text-[10px] text-slate-500">{t.riskLevel}</p>
-                        </button>
-                      ))}
+                      {PHASE1_TICKETS.map((t) => {
+                        const prog = ticketCompletion(t.id);
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveTicketId(t.id);
+                              setActiveStepIdx(0);
+                              p1.recordTicketStep(t.id, 0);
+                            }}
+                            className={`text-left p-3 rounded-xl border text-xs cursor-pointer ${
+                              t.id === activeTicketId
+                                ? 'border-2 border-[#064E3B] bg-emerald-50/40'
+                                : 'border-slate-200 bg-white'
+                            }`}
+                          >
+                            <div className="flex justify-between font-bold">
+                              <span className="text-[#064E3B]">{t.id}</span>
+                              <span>{t.amount}</span>
+                            </div>
+                            <p className="font-semibold text-slate-900 mt-0.5">{t.category}</p>
+                            <div className="flex items-center justify-between text-[10px] mt-1">
+                              <span className="text-slate-500">{t.riskLevel}</span>
+                              <span
+                                className={`font-bold px-1.5 py-0.5 rounded ${
+                                  prog.done === prog.total
+                                    ? 'bg-emerald-100 text-[#064E3B]'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {prog.done}/{prog.total} Qs
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -690,48 +774,47 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                       </div>
                     </div>
 
-                    <McqInlineCard q={mcq5} />
+                    <div className="space-y-3 pt-1">
+                      <p className="text-xs font-bold text-[#064E3B]">
+                        {ticket.id} Investigation Questions (Switch tabs above to finish all 3 tickets: Q5–Q16)
+                      </p>
+                      {ticketMcqs.map((m) => (
+                        <McqInlineCard key={m.id} q={m} />
+                      ))}
+                      {ticketShort && <ShortAnswerCard q={ticketShort} />}
+                    </div>
 
-                    {(() => {
-                      const ready = exploredSteps >= 3 && Boolean(p1.mcqAnswers.mcq5?.isCorrectLatest);
-                      return (
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
-                          <span className="text-xs text-slate-600">
-                            {ready
-                              ? `Ready! ${exploredSteps} steps inspected & Question 5 answered.`
-                              : `Inspect at least 3 workflow steps (${exploredSteps}/3) and answer Question 5 correctly to unlock your PM Desk.`}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={!ready}
-                            onClick={() => {
-                              p1.unlockScene(5);
-                              walkToPoint([-2.2, 0, 1.5], 'learner_desk');
-                              p1.openDrawer('pm_workstation');
-                            }}
-                            className={`px-5 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 ${
-                              ready
-                                ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
-                                : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                            }`}
-                          >
-                            <Laptop className="w-3.5 h-3.5" />
-                            Open Your PM Desk (4×4 Map)
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      );
-                    })()}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
+                      <span className="text-xs text-slate-600">
+                        Steps: {exploredSteps}/3 · Investigation MCQs: {solvedInvMcqs}/{allInvMcqs.length} · Short Answers: {doneShortCount}/{PHASE1_SHORT_ANSWERS.length}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!ready}
+                        onClick={() => {
+                          p1.unlockScene(5);
+                          walkToPoint([-2.2, 0, 1.5], 'learner_desk');
+                          p1.openDrawer('pm_workstation');
+                        }}
+                        className={`px-5 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 ${
+                          ready
+                            ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
+                            : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                        }`}
+                      >
+                        <Laptop className="w-3.5 h-3.5" />
+                        Open Your PM Desk (As-Is Map)
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 );
               })()}
 
-              {/* SCENE 05: PM WORKSTATION 4x4 PROCESS MAP */}
+              {/* SCENE 05: PM WORKSTATION — Q17–Q20 As-Is Process Map */}
               {p1.activeDrawer === 'pm_workstation' && (() => {
-                const allFilled = PHASE1_PROCESS_MAP_ROWS.every((r) => {
-                  const c = p1.processMap[r.key];
-                  return Boolean(c.exactTask && c.requiredInfo && c.owner && c.bottlenecks);
-                });
+                const mapMcqs = PHASE1_MCQS.filter((m) => m.part === 'process_map');
+                const allAnswered = mapMcqs.every((m) => Boolean(p1.mcqAnswers[m.id]?.latestAttempt));
 
                 const handleMapSubmit = (confirmSkip = false) => {
                   const res = p1.submitProcessMap(confirmSkip);
@@ -748,14 +831,14 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                         'Skipped Complaint Shadowing: -5 timeline days and -10% client trust applied.',
                     }));
                   }
-                  toast('Process Map submitted');
+                  toast('As-Is Process Map submitted');
                 };
 
                 return (
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
                       <div className="text-xs text-slate-600">
-                        Map all 4 stages across 4 columns. Suggested timer does not auto-lock your screen.
+                        Select the row that accurately captures each As-Is stage (Task | Required Info | Owner | Bottlenecks). 10 marks each (40 marks total).
                       </div>
                       <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-2.5 py-1">
                         <Timer className="w-3.5 h-3.5 text-[#0F766E]" />
@@ -766,87 +849,34 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                       </div>
                     </div>
 
+                    <div className="space-y-3">
+                      {mapMcqs.map((q) => (
+                        <McqInlineCard key={q.id} q={q} />
+                      ))}
+                    </div>
+
+                    {/* Preview table of mapped rows carried forward to Phases 2–4 */}
                     <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                      <table className="w-full text-left text-xs min-w-[860px]">
+                      <table className="w-full text-left text-xs min-w-[680px]">
                         <thead className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase text-slate-500">
                           <tr>
-                            <th className="p-2.5">Stage</th>
-                            <th className="p-2.5">Exact Task</th>
-                            <th className="p-2.5">Required Info</th>
-                            <th className="p-2.5">Owner</th>
-                            <th className="p-2.5">Delays / Bottlenecks</th>
-                            <th className="p-2.5">Notes &amp; Evidence</th>
+                            <th className="p-2">Stage</th>
+                            <th className="p-2">Exact Task</th>
+                            <th className="p-2">Required Info</th>
+                            <th className="p-2">Owner</th>
+                            <th className="p-2">Bottlenecks</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200">
-                          {PHASE1_PROCESS_MAP_ROWS.map((row) => {
-                            const c = p1.processMap[row.key];
+                          {PHASE1_PROCESS_MAP_ROWS.map((r) => {
+                            const c = p1.processMap[r.key];
                             return (
-                              <tr key={row.key} className="align-top">
-                                <td className="p-2.5 font-bold text-slate-900 w-36">{row.label}</td>
-                                <td className="p-2">
-                                  <select
-                                    value={c.exactTask}
-                                    onChange={(e) => p1.updateMapCell(row.key, 'exactTask', e.target.value)}
-                                    className="w-full rounded-lg border border-slate-200 p-1.5 text-xs"
-                                  >
-                                    <option value="">Select...</option>
-                                    {row.exactTaskOptions.map((o) => <option key={o} value={o}>{o}</option>)}
-                                  </select>
-                                </td>
-                                <td className="p-2">
-                                  <select
-                                    value={c.requiredInfo}
-                                    onChange={(e) => p1.updateMapCell(row.key, 'requiredInfo', e.target.value)}
-                                    className="w-full rounded-lg border border-slate-200 p-1.5 text-xs"
-                                  >
-                                    <option value="">Select...</option>
-                                    {row.requiredInfoOptions.map((o) => <option key={o} value={o}>{o}</option>)}
-                                  </select>
-                                </td>
-                                <td className="p-2">
-                                  <select
-                                    value={c.owner}
-                                    onChange={(e) => p1.updateMapCell(row.key, 'owner', e.target.value)}
-                                    className="w-full rounded-lg border border-slate-200 p-1.5 text-xs"
-                                  >
-                                    <option value="">Select...</option>
-                                    {row.ownerOptions.map((o) => <option key={o} value={o}>{o}</option>)}
-                                  </select>
-                                </td>
-                                <td className="p-2">
-                                  <select
-                                    value={c.bottlenecks}
-                                    onChange={(e) => p1.updateMapCell(row.key, 'bottlenecks', e.target.value)}
-                                    className="w-full rounded-lg border border-slate-200 p-1.5 text-xs"
-                                  >
-                                    <option value="">Select...</option>
-                                    {row.bottleneckOptions.map((o) => <option key={o} value={o}>{o}</option>)}
-                                  </select>
-                                </td>
-                                <td className="p-2 space-y-1.5 min-w-[180px]">
-                                  <select
-                                    aria-label={`Link saved note for ${row.label}`}
-                                    value={c.evidenceRef ?? ''}
-                                    onChange={(e) => p1.updateMapCell(row.key, 'evidenceRef', e.target.value)}
-                                    className="w-full rounded-lg border border-slate-200 p-1.5 text-xs bg-white"
-                                  >
-                                    <option value="">Link saved note...</option>
-                                    {p1.notes.map((n) => (
-                                      <option key={n.id} value={n.id}>
-                                        {n.source}: {n.text.length > 42 ? `${n.text.slice(0, 42)}…` : n.text}
-                                      </option>
-                                    ))}
-                                  </select>
-                                  <input
-                                    type="text"
-                                    aria-label={`Optional notes for ${row.label}`}
-                                    value={c.notes ?? ''}
-                                    onChange={(e) => p1.updateMapCell(row.key, 'notes', e.target.value)}
-                                    placeholder="Optional notes..."
-                                    className="w-full rounded-lg border border-slate-200 p-1.5 text-xs"
-                                  />
-                                </td>
+                              <tr key={r.key} className="align-top text-[11px]">
+                                <td className="p-2 font-bold text-[#064E3B] whitespace-nowrap">{r.label}</td>
+                                <td className="p-2">{c.exactTask || '—'}</td>
+                                <td className="p-2">{c.requiredInfo || '—'}</td>
+                                <td className="p-2">{c.owner || '—'}</td>
+                                <td className="p-2">{c.bottlenecks || '—'}</td>
                               </tr>
                             );
                           })}
@@ -858,7 +888,7 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                       rows={2}
                       value={p1.recommendations}
                       onChange={(e) => p1.setRecommendations(e.target.value)}
-                      placeholder="Optional initial observations for your PDF deliverable..."
+                      placeholder="Optional initial observations for your Business Discovery Report PDF..."
                       className="w-full rounded-xl border border-slate-200 p-2.5 text-xs"
                     />
 
@@ -873,14 +903,14 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          disabled={!allFilled}
+                          disabled={!allAnswered}
                           onClick={() => handleMapSubmit(false)}
                           className={`px-5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
-                            allFilled ? 'bg-[#064E3B] text-white cursor-pointer' : 'bg-slate-100 text-slate-400'
+                            allAnswered ? 'bg-[#064E3B] text-white cursor-pointer' : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                           }`}
                         >
                           <Send className="w-3.5 h-3.5 text-[#FFD43B]" />
-                          {p1.processMapSubmitted ? `Re-Submit (${p1.processMapScore}/40)` : 'Submit Process Map'}
+                          {p1.processMapSubmitted ? `Re-Submit (${p1.processMapScore}/40)` : 'Submit As-Is Process Map'}
                         </button>
                       </div>
 
@@ -890,7 +920,7 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                           onClick={() => p1.openDrawer('ravi_debrief')}
                           className="px-5 py-2 rounded-xl bg-[#FFD43B] text-slate-900 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                         >
-                          Meet Ravi for Debrief
+                          Meet Ravi for Debrief (Q21–Q24)
                           <ArrowRight className="w-3.5 h-3.5" />
                         </button>
                       )}
@@ -928,7 +958,7 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                 );
               })()}
 
-              {/* SCENE 06: RAVI DEBRIEF */}
+              {/* SCENE 06: RAVI DEBRIEF — Q21–Q24 */}
               {p1.activeDrawer === 'ravi_debrief' && (() => {
                 const allDone = PHASE1_DECISIONS.every((d) =>
                   Boolean(p1.decisionAnswers[d.id]?.isCorrectLatest)
@@ -938,17 +968,23 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                     {PHASE1_DECISIONS.map((dec) => {
                       const ans = p1.decisionAnswers[dec.id];
                       const ok = Boolean(ans?.isCorrectLatest);
+                      const picked = ans?.latestAttempt;
+                      const earned = ok
+                        ? ans?.isCorrectFirstTry
+                          ? dec.points
+                          : Math.max(1, dec.points - 1)
+                        : 0;
                       return (
                         <div key={dec.id} className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
                           <div className="flex justify-between items-center text-[10px] font-mono font-bold text-[#0F766E]">
-                            <span>{dec.title} · {dec.points} pts</span>
+                            <span>{dec.title} · {dec.points} pts · {dec.competencyLabel}</span>
                             {ans && (
                               <span
                                 className={`px-2 py-0.5 rounded-full ${
                                   ok ? 'bg-emerald-100 text-[#064E3B]' : 'bg-amber-100 text-amber-800'
                                 }`}
                               >
-                                {ok ? 'Aligned' : 'Revise'}
+                                {ok ? `Aligned (+${earned} pts)` : 'Revise'}
                               </span>
                             )}
                           </div>
@@ -960,7 +996,7 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                                 type="button"
                                 onClick={() => p1.submitDecision(dec.id, key, justifications[dec.id])}
                                 className={`text-left p-2.5 rounded-lg border text-xs cursor-pointer ${
-                                  ans?.latestAttempt === key
+                                  picked === key
                                     ? ok
                                       ? 'bg-emerald-50 border-[#064E3B] text-[#064E3B] font-semibold'
                                       : 'bg-amber-50 border-amber-400 text-amber-950 font-semibold'
@@ -978,13 +1014,13 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                             onChange={(e) => {
                               const v = e.target.value;
                               setJustifications((prev) => ({ ...prev, [dec.id]: v }));
-                              if (ans?.latestAttempt) p1.submitDecision(dec.id, ans.latestAttempt, v);
+                              if (picked) p1.submitDecision(dec.id, picked, v);
                             }}
                             className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
                           />
-                          {ans && (
+                          {ans && picked && (
                             <p className={`text-[11px] font-medium ${ok ? 'text-[#064E3B]' : 'text-amber-800'}`}>
-                              {ok ? dec.feedback : dec.incorrectFeedback}
+                              {ok ? dec.feedback : dec.optionExplanations[picked]}
                             </p>
                           )}
                         </div>
@@ -993,8 +1029,8 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200">
                       <span className="text-xs text-slate-500">
                         {allDone
-                          ? 'All 3 executive decisions aligned. Ready to generate scorecard.'
-                          : 'Select and align all 3 managerial decisions to unlock Scene 07.'}
+                          ? 'All 4 managerial decisions aligned. Ready to generate scorecard.'
+                          : 'Select and align all 4 managerial decisions (Q21–Q24) to unlock Scene 07.'}
                       </span>
                       <button
                         type="button"
@@ -1022,7 +1058,7 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                         Phase 1 Complete · {learnerName}
                       </div>
                       <p className="text-sm font-medium text-emerald-50">
-                        Phase 1 complete. Your current-state assessment has been submitted. Please wait for your instructor to introduce the next assignment.
+                        Phase 1 complete. Your Business Discovery Report and 24-item assessment have been recorded. Short answers (Q8, Q12, Q16) carry provisional scores pending trainer review.
                       </p>
                     </div>
                     <div className="bg-white/10 rounded-xl px-4 py-2.5 text-center">
@@ -1034,22 +1070,25 @@ export const NorthstarPhase1Overlay: React.FC = () => {
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                     <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">MCQs</span>
-                      <p className="font-bold text-base">{totals.mcqPoints} / 25</p>
+                      <span className="text-slate-500">Commercial (Q1–Q4)</span>
+                      <p className="font-bold text-base">{totals.commercialPoints} / 25</p>
                     </div>
                     <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">Investigation</span>
+                      <span className="text-slate-500">Investigation (Q5–Q16)*</span>
                       <p className="font-bold text-base">{totals.invPoints} / 15</p>
                     </div>
                     <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">Process Map</span>
+                      <span className="text-slate-500">As-Is Map (Q17–Q20)</span>
                       <p className="font-bold text-base">{totals.processPoints} / 40</p>
                     </div>
                     <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">Decisions</span>
+                      <span className="text-slate-500">Decisions (Q21–Q24)</span>
                       <p className="font-bold text-base">{totals.decisionPoints} / 20</p>
                     </div>
                   </div>
+                  <p className="text-[11px] text-slate-500">
+                    *Includes Q8, Q12, Q16 short answers ({totals.shortAnswerPoints}/6 provisional — final verification by instructor).
+                  </p>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {totals.certifications.map((c) => (
@@ -1072,17 +1111,30 @@ export const NorthstarPhase1Overlay: React.FC = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        p1.closeDrawer();
-                        useNorthstarPhase2Store.getState().enterPhase2();
-                      }}
-                      className="px-4 py-2 rounded-xl bg-[#064E3B] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <ArrowRight className="w-4 h-4 text-[#FFD43B]" />
-                      Start Phase 2 — Project Initiation
-                    </button>
+                    {(() => {
+                      const canEnterPhase2 = isCohortPhaseUnlocked(2);
+                      return (
+                        <button
+                          type="button"
+                          disabled={!canEnterPhase2}
+                          onClick={() => {
+                            if (!canEnterPhase2) return;
+                            p1.closeDrawer();
+                            useNorthstarPhase2Store.getState().enterPhase2();
+                          }}
+                          className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 ${
+                            canEnterPhase2
+                              ? 'bg-[#064E3B] text-white cursor-pointer'
+                              : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                          }`}
+                        >
+                          <ArrowRight className="w-4 h-4 text-[#FFD43B]" />
+                          {canEnterPhase2
+                            ? 'Start Phase 2 — Project Initiation'
+                            : 'Waiting for Instructor to Unlock Phase 2'}
+                        </button>
+                      );
+                    })()}
                     <div className="flex gap-2">
                       <button
                         type="button"

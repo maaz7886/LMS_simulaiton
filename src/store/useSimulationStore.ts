@@ -210,10 +210,10 @@ function resolveDefaultDisplayName(project: ProjectId, currentName?: string): st
   if (auth.status === 'authenticated' && auth.fullName?.trim()) {
     return auth.fullName.trim();
   }
-  if (currentName && currentName !== 'You (PM)' && currentName !== 'Maaz Patel') {
+  if (currentName && currentName !== 'You (PM)' && currentName !== 'PM Learner' && currentName !== 'Maaz Patel') {
     return currentName;
   }
-  return project === 'northstar' ? 'Maaz Patel' : 'You (PM)';
+  return project === 'northstar' ? 'PM Learner' : 'You (PM)';
 }
 
 export function getInitialCoreSnapshot(project: ProjectId) {
@@ -299,7 +299,7 @@ function getInitialForProject(project: ProjectId) {
 const INITIAL_DATA = {
   ...getInitialForProject('northstar'),
   playerCustomization: {
-    displayName: 'Maaz Patel',
+    displayName: 'PM Learner',
     skinColor: '#E5B89B',
     hairColor: '#1F2937',
     shirtColor: '#064E3B',
@@ -1337,7 +1337,7 @@ function syncLearnerToCohort(state: SimulationState) {
     name:
       (auth.status === 'authenticated' && auth.fullName) ||
       state.playerCustomization.displayName ||
-      (state.activeProject === 'northstar' ? 'Maaz Patel' : 'You (PM)'),
+      (state.activeProject === 'northstar' ? 'PM Learner' : 'You (PM)'),
     team:
       (auth.status === 'authenticated' && auth.cohort) ||
       state.learnerTeam ||

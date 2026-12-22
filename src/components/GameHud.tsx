@@ -15,6 +15,7 @@ import {
   Copy,
   FileSearch,
   HelpCircle,
+  LayoutDashboard,
   Maximize2,
   RotateCcw,
   Settings,
@@ -47,7 +48,7 @@ import { useNorthstarPhase7Store, computePhase7Totals } from '../store/useNorths
 import { useNorthstarPhase8Store, computePhase8Totals } from '../store/useNorthstarPhase8Store';
 import { PHASE6_MCQS, PHASE6_DECISIONS } from '../data/northstarPhase6Data';
 import { PHASE7_MCQS } from '../data/northstarPhase7Data';
-import { PHASE1_DECISIONS, PHASE1_MCQS } from '../data/northstarPhase1Data';
+import { PHASE1_DECISIONS, PHASE1_MCQS, PHASE1_SHORT_ANSWERS } from '../data/northstarPhase1Data';
 import { PHASE2_DECISIONS, PHASE2_MCQS, PHASE2_STAKEHOLDERS } from '../data/northstarPhase2Data';
 import { PHASE3_DECISIONS, PHASE3_MCQS } from '../data/northstarPhase3Data';
 import { PHASE4_DECISIONS, PHASE4_MCQS } from '../data/northstarPhase4Data';
@@ -56,12 +57,16 @@ import { CHARACTERS } from '../company-data/officeLayout';
 import { NORTHSTAR_CHARACTERS } from '../company-data/northstarLayout';
 import { officeAudio } from '../audio/officeAudio';
 import { isSupabaseConfigured } from '../lib/supabaseClient';
-import { getAuthSession, LmsAuthProfile, subscribeAuthSession } from '../store/authSession';
+import {
+  getAuthSession,
+  isAuthenticatedAdmin,
+  LmsAuthProfile,
+  signOutLmsSession,
+  subscribeAuthSession,
+} from '../store/authSession';
 import {
   CohortSharedState,
-  LiveMcqOptionKey,
   getCohortState,
-  getOrCreateLearnerId,
   isCohortPhaseUnlocked,
   subscribeCohortState,
 } from '../store/cohortSync';
@@ -70,7 +75,6 @@ import {
   RemoteSyncStatus,
   subscribeRemoteSyncStatus,
 } from '../store/remotePersistence';
-import { submitLiveMcqResponseRemote } from '../store/syncAdapter';
 
 type DrawerTab = 'journal' | 'evidence' | 'team' | 'workspace' | 'settings' | null;
 
@@ -176,9 +180,10 @@ const WALKTHROUGH_STEPS = [
   },
 ];
 
-export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
-  workspaceOpenNonce = 0,
-}) => {
+export const GameHud: React.FC<{
+  workspaceOpenNonce?: number;
+  onOpenAdmin?: () => void;
+}> = ({ workspaceOpenNonce = 0, onOpenAdmin }) => {
   const {
     activeProject,
     day,
@@ -216,8 +221,6 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
     pilotHalted,
     qualityPreset,
     audioEnabled,
-    playerCustomization,
-    learnerTeam,
     interactWithCharacter,
     walkToPoint,
     selectDialogueChoice,
@@ -250,9 +253,7 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
   );
   const [auth, setAuth] = useState<LmsAuthProfile>(() => getAuthSession());
   const [syncStatus, setSyncStatus] = useState<RemoteSyncStatus>(() => getRemoteSyncStatus());
-  const [selectedMcqOption, setSelectedMcqOption] =
-    useState<LiveMcqOptionKey | null>(null);
-  const [mcqRationale, setMcqRationale] = useState('');
+  const isAdminUser = isAuthenticatedAdmin(auth);
   const [dismissedFeedback, setDismissedFeedback] = useState<string | null>(
     null
   );
@@ -295,11 +296,6 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
     };
   }, []);
 
-  useEffect(() => {
-    setSelectedMcqOption(null);
-    setMcqRationale('');
-  }, [cohortState.activeMcq?.id]);
-
   const isNorthstar = activeProject === 'northstar';
   const p1Full = useNorthstarPhase1Store();
   const p2Full = useNorthstarPhase2Store();
@@ -334,6 +330,13 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
   const northstarDecisions = [
     ...PHASE1_MCQS.filter((m) => Boolean(p1Full.mcqAnswers[m.id]?.latestAttempt)).map((m) => {
       const a = p1Full.mcqAnswers[m.id];
+      const earned = a.isCorrectLatest
+        ? a.isCorrectFirstTry
+          ? m.points
+          : m.points > 1
+          ? Math.max(1, m.points - 1)
+          : 1
+        : 0;
       return {
         id: `p1_${m.id}`,
         phase: 'Phase 1',
@@ -341,11 +344,20 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
         type: 'decision' as const,
         choiceLabel: `${m.title}: Option ${a.latestAttempt}`,
         impactSummary: a.isCorrectLatest
-          ? `Aligned (+${a.isCorrectFirstTry ? m.points : Math.max(3, m.points - 1)} pts)`
+          ? `Aligned (+${earned} ${earned === 1 ? 'pt' : 'pts'})`
           : 'Needs revision',
-        timestamp: 'Phase 1',
+        timestamp: `Scene 0${m.scene}`,
       };
     }),
+    ...PHASE1_SHORT_ANSWERS.filter((sa) => Boolean(p1Full.shortAnswers?.[sa.id]?.trim())).map((sa) => ({
+      id: `p1_${sa.id}`,
+      phase: 'Phase 1',
+      certification: sa.competencyLabel.split(' · ')[0] || 'AI-Native Product Management',
+      type: 'decision' as const,
+      choiceLabel: `${sa.title}`,
+      impactSummary: 'Short answer submitted (provisional)',
+      timestamp: 'Scene 04',
+    })),
     ...(p1Full.processMapSubmitted
       ? [
           {
@@ -353,7 +365,7 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
             phase: 'Phase 1',
             certification: 'AI-Native Project Management',
             type: 'decision' as const,
-            choiceLabel: '4×4 As-Is Process Map Submitted',
+            choiceLabel: 'As-Is Process Map Submitted (Q17–Q20)',
             impactSummary: `Score: ${p1Full.processMapScore}/40 pts${p1Full.skippedShadowingPenaltyApplied ? ' (-5d / -10% Trust skip penalty)' : ''}`,
             timestamp: 'Scene 05',
           },
@@ -361,18 +373,26 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
       : []),
     ...PHASE1_DECISIONS.filter((d) => Boolean(p1Full.decisionAnswers[d.id]?.latestAttempt)).map((d) => {
       const a = p1Full.decisionAnswers[d.id];
+      const earned = a.isCorrectLatest ? (a.isCorrectFirstTry ? d.points : Math.max(1, d.points - 1)) : 0;
       return {
         id: `p1_${d.id}`,
         phase: 'Phase 1',
-        certification: 'AI-Native Product Management',
+        certification: d.competencyLabel.split(' · ')[0] || 'AI-Native Product Management',
         type: 'decision' as const,
         choiceLabel: `${d.title}: Option ${a.latestAttempt}`,
-        impactSummary: `${a.isCorrectLatest ? `Aligned (+${d.points} pts)` : 'Review rationale'}${a.justification ? ` · "${a.justification}"` : ''}`,
+        impactSummary: `${a.isCorrectLatest ? `Aligned (+${earned} pts)` : 'Review rationale'}${a.justification ? ` · "${a.justification}"` : ''}`,
         timestamp: 'Scene 06',
       };
     }),
     ...PHASE2_MCQS.filter((m) => Boolean(p2Full.mcqAnswers[m.id]?.latestAttempt)).map((m) => {
       const a = p2Full.mcqAnswers[m.id];
+      const earned = a.isCorrectLatest
+        ? a.isCorrectFirstTry
+          ? m.points
+          : m.points > 1
+          ? Math.max(1, m.points - 1)
+          : 1
+        : 0;
       return {
         id: `p2_${m.id}`,
         phase: 'Phase 2',
@@ -380,20 +400,29 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
         type: 'decision' as const,
         choiceLabel: `${m.title}: Option ${a.latestAttempt}`,
         impactSummary: a.isCorrectLatest
-          ? `Aligned (+${a.isCorrectFirstTry ? m.points : Math.max(3, m.points - 1)} pts)`
+          ? `Aligned (+${earned} ${earned === 1 ? 'pt' : 'pts'})`
           : 'Needs revision',
-        timestamp: 'Phase 2',
+        timestamp: `Scene 0${m.scene}`,
       };
     }),
     ...PHASE2_DECISIONS.filter((d) => Boolean(p2Full.decisionAnswers[d.id]?.latestAttempt)).map((d) => {
       const a = p2Full.decisionAnswers[d.id];
+      const earned = a.isCorrectLatest
+        ? a.isCorrectFirstTry
+          ? d.points
+          : d.points > 1
+          ? Math.max(1, d.points - 1)
+          : 1
+        : 0;
       return {
         id: `p2_${d.id}`,
         phase: 'Phase 2',
-        certification: 'AI-Native Project Management',
+        certification: d.competencyLabel.split(' · ')[0] || 'AI-Native Project Management',
         type: 'decision' as const,
         choiceLabel: `${d.title}: Option ${a.latestAttempt}`,
-        impactSummary: a.isCorrectLatest ? `Aligned (+${d.points} pts)` : 'Review rationale',
+        impactSummary: a.isCorrectLatest
+          ? `Aligned (+${earned} ${earned === 1 ? 'pt' : 'pts'})`
+          : 'Review rationale',
         timestamp: `Scene 0${d.scene}`,
       };
     }),
@@ -404,8 +433,8 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
             phase: 'Phase 2',
             certification: 'AI-Native Project Management',
             type: 'decision' as const,
-            choiceLabel: `Project Charter: ${p2Full.charter.approvalStatus}`,
-            impactSummary: `Rubric Score: ${p2Full.charterRubric.total}/40 pts`,
+            choiceLabel: `Project Charter (Q28–Q30): ${p2Full.charter.approvalStatus}`,
+            impactSummary: `Provisional Rubric Score: ${p2Full.charterRubric.total}/40 pts`,
             timestamp: 'Scene 07',
           },
         ]
@@ -965,11 +994,6 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
   const formattedBudget = isNorthstar
     ? `$${budget.toLocaleString('en-US')}`
     : `₹${budget.toLocaleString('en-IN')}`;
-  const learnerId = getOrCreateLearnerId();
-  const activeMcq = cohortState.activeMcq;
-  const myMcqResponse = activeMcq
-    ? cohortState.responses.find((r) => r.learnerId === learnerId) ?? null
-    : null;
   const showMentorFeedback =
     Boolean(cohortState.mentorFeedback) &&
     cohortState.mentorFeedback !== dismissedFeedback;
@@ -1053,6 +1077,32 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
                   {activeCertificationBadge}
                   <HelpCircle className="w-3 h-3 opacity-70" />
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    officeAudio.playClick();
+                    backToProjects();
+                  }}
+                  title="Return to Simulator Dashboard"
+                  className="px-2 py-0.5 rounded bg-[#F5F7F6] hover:bg-[#064E3B] hover:text-white text-[#064E3B] border border-[#064E3B]/20 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <LayoutDashboard className="w-3 h-3" />
+                  Dashboard
+                </button>
+                {isAdminUser && onOpenAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      officeAudio.playClick();
+                      onOpenAdmin();
+                    }}
+                    title="Open Instructor Control Room (ADMIN)"
+                    className="px-2 py-0.5 rounded bg-[#064E3B] hover:bg-[#0F766E] text-[#FFD43B] text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <ShieldCheck className="w-3 h-3" />
+                    Admin Panel
+                  </button>
+                )}
               </div>
               <p className="text-[11px] text-[#17211C]/75 font-medium">
                 {isNorthstar && p8Active
@@ -2020,7 +2070,7 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
                     <div className="flex items-center justify-between gap-2">
                       <p className="font-bold text-[#064E3B]">
                         {isNorthstar
-                          ? 'V1 · Maria Rulebook Prompt (ChatGPT)'
+                          ? 'V1 · Kavita Rulebook Prompt (ChatGPT)'
                           : 'PQL Tracker v1 · Lovable Prototype'}
                       </p>
                       <span
@@ -2035,7 +2085,7 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
                     </div>
                     <p className="text-[11px] text-[#17211C]/75">
                       {isNorthstar
-                        ? '5 live class test complaints routed using Maria Lopez’s rulebook & Jamal’s fraud trigger:'
+                        ? '5 live class test complaints routed using Kavita Desai’s rulebook & Imran Shaikh’s fraud trigger:'
                         : 'Rapid prototype scoring 3 buying signals while filtering out personal email domains before CRM sync.'}
                     </p>
                     <div className="space-y-1.5">
@@ -2237,6 +2287,23 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
                 >
                   Switch Project (Northstar Bank / Wispr Flow)
                 </button>
+                {isSupabaseConfigured && auth.status === 'authenticated' && (
+                  <div className="pt-2 border-t border-[#064E3B]/10 flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-[#17211C]/75 truncate">
+                      LMS: <strong>{auth.fullName}</strong> ({auth.email})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDrawer(null);
+                        void signOutLmsSession();
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 text-[11px] font-bold shrink-0 cursor-pointer"
+                    >
+                      Sign Out / Switch LMS
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </motion.div>
@@ -2484,170 +2551,6 @@ export const GameHud: React.FC<{ workspaceOpenNonce?: number }> = ({
             >
               <X className="w-4 h-4" />
             </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* LIVE MENTOR MCQ OVERLAY */}
-      <AnimatePresence>
-        {activeMcq && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="pointer-events-auto fixed inset-0 z-50 bg-[#17211C]/75 backdrop-blur-sm flex items-center justify-center p-4"
-          >
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="max-w-lg w-full bg-white rounded-2xl border border-[#064E3B]/20 shadow-2xl overflow-hidden"
-            >
-              <div className="bg-[#064E3B] text-white px-5 py-4 flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-[10px] font-mono uppercase tracking-wider text-[#FFD43B] font-bold">
-                    Live Mentor MCQ · {learnerTeam}
-                  </p>
-                  <h2 className="text-sm font-bold leading-snug mt-0.5">
-                    Cohort Checkpoint Question
-                  </h2>
-                </div>
-                <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-mono">
-                  {cohortState.mcqRevealed
-                    ? 'Debrief Open'
-                    : myMcqResponse
-                    ? 'Locked'
-                    : 'Live'}
-                </span>
-              </div>
-
-              <div className="p-5 space-y-3.5 text-xs">
-                <p className="text-sm font-semibold text-[#17211C] leading-snug">
-                  {activeMcq.question}
-                </p>
-
-                <div className="space-y-2">
-                  {(['A', 'B', 'C', 'D'] as LiveMcqOptionKey[]).map((optKey) => {
-                    const isOptimal =
-                      cohortState.mcqRevealed && activeMcq.optimal === optKey;
-                    const isChosen =
-                      (myMcqResponse?.option ?? selectedMcqOption) === optKey;
-
-                    let cardClass =
-                      'bg-[#F5F7F6] border-[#064E3B]/15 text-[#17211C] hover:bg-emerald-50';
-                    if (cohortState.mcqRevealed) {
-                      if (isOptimal) {
-                        cardClass =
-                          'bg-emerald-50 border-emerald-600 text-[#064E3B] ring-1 ring-emerald-500';
-                      } else if (isChosen) {
-                        cardClass =
-                          'bg-amber-50 border-amber-400 text-amber-950';
-                      } else {
-                        cardClass =
-                          'bg-[#F5F7F6]/60 border-[#064E3B]/10 text-[#17211C]/70';
-                      }
-                    } else if (isChosen) {
-                      cardClass =
-                        'bg-[#064E3B] border-[#064E3B] text-white';
-                    }
-
-                    return (
-                      <button
-                        key={optKey}
-                        type="button"
-                        disabled={Boolean(myMcqResponse) || cohortState.mcqRevealed}
-                        onClick={() => {
-                          officeAudio.playClick();
-                          setSelectedMcqOption(optKey);
-                        }}
-                        className={`w-full text-left p-2.5 rounded-xl border transition-colors flex items-start gap-2.5 ${
-                          myMcqResponse || cohortState.mcqRevealed
-                            ? 'cursor-default'
-                            : 'cursor-pointer'
-                        } ${cardClass}`}
-                      >
-                        <span
-                          className={`w-5 h-5 rounded-md font-mono font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5 ${
-                            cohortState.mcqRevealed && isOptimal
-                              ? 'bg-emerald-600 text-white'
-                              : isChosen && !cohortState.mcqRevealed
-                              ? 'bg-white/20 text-white'
-                              : 'bg-white border border-[#064E3B]/20 text-[#064E3B]'
-                          }`}
-                        >
-                          {optKey}
-                        </span>
-                        <span className="leading-snug flex-1">
-                          {activeMcq.options[optKey]}
-                        </span>
-                        {cohortState.mcqRevealed && isOptimal && (
-                          <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {!myMcqResponse && !cohortState.mcqRevealed && (
-                  <div className="space-y-2.5 pt-1">
-                    <input
-                      type="text"
-                      value={mcqRationale}
-                      onChange={(e) => setMcqRationale(e.target.value)}
-                      placeholder="Optional 1-line rationale..."
-                      maxLength={140}
-                      className="w-full px-3 py-2 rounded-xl border border-[#064E3B]/20 bg-[#F5F7F6] text-xs text-[#17211C] focus:outline-none focus:border-[#064E3B]"
-                    />
-                    <button
-                      type="button"
-                      disabled={!selectedMcqOption}
-                      onClick={() => {
-                        if (!selectedMcqOption) return;
-                        officeAudio.playClick();
-                        void submitLiveMcqResponseRemote({
-                          projectId: activeProject,
-                          mcqId: activeMcq.id,
-                          response: {
-                            learnerId,
-                            learnerName: auth.fullName || playerCustomization.displayName,
-                            team: auth.cohort || learnerTeam,
-                            option: selectedMcqOption,
-                            rationale: mcqRationale.trim(),
-                            timestamp: new Date().toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            }),
-                          },
-                        });
-                      }}
-                      className="w-full py-2.5 rounded-xl bg-[#FFD43B] hover:bg-[#fcc419] disabled:opacity-45 disabled:cursor-not-allowed text-[#17211C] font-bold cursor-pointer transition-colors"
-                    >
-                      Lock Answer
-                    </button>
-                  </div>
-                )}
-
-                {myMcqResponse && !cohortState.mcqRevealed && (
-                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[#064E3B] font-semibold flex items-center gap-2">
-                    <Clock className="w-4 h-4 shrink-0" />
-                    <span>
-                      Answer locked ({myMcqResponse.option}) — waiting for Mentor debrief...
-                    </span>
-                  </div>
-                )}
-
-                {cohortState.mcqRevealed && (
-                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1">
-                    <p className="font-bold text-[#064E3B]">
-                      Optimal Answer: {activeMcq.optimal}
-                    </p>
-                    <p className="text-[#17211C]/85 leading-relaxed">
-                      {activeMcq.explanation}
-                    </p>
-                  </div>
-                )}
-              </div>
-            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>

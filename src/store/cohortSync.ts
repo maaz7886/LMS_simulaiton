@@ -1,7 +1,5 @@
-import { isSupabaseConfigured } from '../lib/supabaseClient';
-import { getAuthSession } from './authSession';
-
-export type LiveMcqOptionKey = 'A' | 'B' | 'C' | 'D';
+import { isAivalyticsProdDomain, isSupabaseConfigured } from '../lib/supabaseClient';
+import { getAuthSession, isAuthenticatedAdmin } from './authSession';
 
 export interface CohortDecisionSummary {
   phase: string;
@@ -35,35 +33,8 @@ export interface CohortLearnerRecord {
   updatedAt: number;
 }
 
-export interface LiveMcqQuestion {
-  id: string;
-  question: string;
-  options: {
-    A: string;
-    B: string;
-    C: string;
-    D: string;
-  };
-  optimal: LiveMcqOptionKey;
-  explanation: string;
-  isCustom?: boolean;
-}
-
-export interface LiveMcqResponse {
-  learnerId: string;
-  learnerName: string;
-  team: string;
-  option: LiveMcqOptionKey;
-  rationale: string;
-  timestamp: string;
-}
-
 export interface CohortSharedState {
   learners: Record<string, CohortLearnerRecord>;
-  activeMcq: LiveMcqQuestion | null;
-  mcqRevealed: boolean;
-  responses: LiveMcqResponse[];
-  customMcqs: LiveMcqQuestion[];
   mentorFeedback: string | null;
   phaseLockEnabled: boolean;
   unlockedPhase: number;
@@ -74,57 +45,8 @@ export const COHORT_STORAGE_KEY = 'aivalytics-sim-v2-cohort';
 export const COHORT_CHANNEL_NAME = 'aivalytics-sim-v2-cohort';
 const LEARNER_ID_KEY = 'aivalytics-sim-v2-learner-id';
 
-export const SEEDED_MCQS: LiveMcqQuestion[] = [
-  {
-    id: 'mcq-account-selection',
-    question:
-      'Phase 1 Discovery: Which pilot target should Wispr Flow prioritize first to prove measurable ROI on 40-minute manual account prep?',
-    options: {
-      A: 'Account A — High-intent PQL with active usage spikes, clear 40m research bottleneck, and an accessible champion',
-      B: 'Account B — Cold enterprise prospect with zero product usage and a 9-month procurement freeze',
-      C: 'Account C — Small churned trialist asking for free custom features before committing',
-      D: 'All three simultaneously — spread engineering and sales bandwidth equally across every segment',
-    },
-    optimal: 'A',
-    explanation:
-      'AI Product Management requires sharp beachhead selection: Account A has verified PQL signals, acute prep-time pain, and fast feedback loops, avoiding wasted runway on cold or misaligned accounts.',
-  },
-  {
-    id: 'mcq-costar-latency',
-    question:
-      'Phase 2 GenAI Fundamentals: FlowPulse V1 is hitting $4,200/mo in token costs and 18s latency. What is the optimal architectural fix?',
-    options: {
-      A: 'Stuff full 50-page PDFs into a frontier reasoning model on every click to maximize accuracy',
-      B: 'Apply CO-STAR structured prompting, pre-cache Tier-1 company facts, and trim context windows for <5s latency',
-      C: 'Have reps manually copy-paste account notes into ChatGPT instead of building an integrated pipeline',
-      D: 'Disable caching and double the max output tokens so every brief includes full raw transcripts',
-    },
-    optimal: 'B',
-    explanation:
-      'CO-STAR prompting + Tier-1 caching cuts redundant tokens and brings latency under 5 seconds while preserving executive-ready signal quality and protecting budget.',
-  },
-  {
-    id: 'mcq-autonomy-gate',
-    question:
-      'Phase 4 Agents & Orchestration: How should FlowPulse V2 handle automated outbound emails and CRM updates?',
-    options: {
-      A: 'Full autonomous send to all prospects without review to maximize daily email volume',
-      B: 'Disable all agent workflows and revert to manual spreadsheet tracking',
-      C: '4-zone n8n orchestration with RBAC data isolation and a mandatory Human Approval Gate before external sends',
-      D: 'Allow the agent to auto-DM LinkedIn connections using unverified scraped data',
-    },
-    optimal: 'C',
-    explanation:
-      'Enterprise AI orchestration balances speed with governance: RBAC isolation prevents cross-tenant/confidential leaks and a Human Approval Gate protects customer trust.',
-  },
-];
-
 const INITIAL_COHORT_STATE: CohortSharedState = {
   learners: {},
-  activeMcq: null,
-  mcqRevealed: false,
-  responses: [],
-  customMcqs: [],
   mentorFeedback: null,
   phaseLockEnabled: false,
   unlockedPhase: 1,
@@ -158,10 +80,6 @@ function normalizeState(raw: unknown): CohortSharedState {
   return {
     learners:
       obj.learners && typeof obj.learners === 'object' ? obj.learners : {},
-    activeMcq: obj.activeMcq ?? null,
-    mcqRevealed: Boolean(obj.mcqRevealed),
-    responses: Array.isArray(obj.responses) ? obj.responses : [],
-    customMcqs: Array.isArray(obj.customMcqs) ? obj.customMcqs : [],
     mentorFeedback:
       typeof obj.mentorFeedback === 'string' ? obj.mentorFeedback : null,
     phaseLockEnabled: Boolean(obj.phaseLockEnabled),
@@ -179,7 +97,7 @@ function normalizeState(raw: unknown): CohortSharedState {
 export function getOrCreateLearnerId(): string {
   const auth = getAuthSession();
   if (auth.userId) return auth.userId;
-  if (isSupabaseConfigured) return 'unauthenticated';
+  if (isSupabaseConfigured || isAivalyticsProdDomain()) return 'unauthenticated';
   if (typeof window === 'undefined') return 'learner-ssr';
   try {
     const existing = window.localStorage.getItem(LEARNER_ID_KEY);
@@ -207,8 +125,7 @@ export function getCohortState(): CohortSharedState {
 }
 
 export function isCohortPhaseUnlocked(phase: number): boolean {
-  const auth = getAuthSession();
-  if (isSupabaseConfigured && auth.role === 'ADMIN') return true;
+  if (isAuthenticatedAdmin()) return true;
   const st = getCohortState();
   if (!st.phaseLockEnabled) return true;
   return phase <= st.unlockedPhase;
@@ -295,55 +212,6 @@ export function publishLearnerProgress(record: CohortLearnerRecord): void {
       ...curr.learners,
       [record.id]: record,
     },
-  });
-}
-
-export function pushLiveMcq(mcq: LiveMcqQuestion): void {
-  const curr = getCohortState();
-  persistAndBroadcast({
-    ...curr,
-    activeMcq: mcq,
-    mcqRevealed: false,
-    responses: [],
-  });
-}
-
-export function closeLiveMcq(): void {
-  const curr = getCohortState();
-  persistAndBroadcast({
-    ...curr,
-    activeMcq: null,
-    mcqRevealed: false,
-  });
-}
-
-export function revealLiveMcq(): void {
-  const curr = getCohortState();
-  if (!curr.activeMcq) return;
-  persistAndBroadcast({
-    ...curr,
-    mcqRevealed: true,
-  });
-}
-
-export function submitMcqResponse(resp: LiveMcqResponse): void {
-  const curr = getCohortState();
-  const filtered = curr.responses.filter(
-    (r) => r.learnerId !== resp.learnerId
-  );
-  persistAndBroadcast({
-    ...curr,
-    responses: [...filtered, resp],
-  });
-}
-
-export function addCustomMcq(mcq: LiveMcqQuestion): void {
-  const curr = getCohortState();
-  const entry: LiveMcqQuestion = { ...mcq, isCustom: true };
-  const filtered = curr.customMcqs.filter((q) => q.id !== entry.id);
-  persistAndBroadcast({
-    ...curr,
-    customMcqs: [...filtered, entry],
   });
 }
 

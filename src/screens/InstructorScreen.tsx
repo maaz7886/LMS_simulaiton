@@ -8,43 +8,37 @@ import {
   Download,
   Eye,
   FileText,
-  KeyRound,
   Lock,
   Play,
-  Plus,
   RefreshCw,
   RotateCcw,
   Send,
   ShieldAlert,
-  ShieldCheck,
   Unlock,
   Users,
   X,
 } from 'lucide-react';
 import { isSupabaseConfigured } from '../lib/supabaseClient';
-import { getAuthSession, LmsAuthProfile, subscribeAuthSession } from '../store/authSession';
+import {
+  getAuthSession,
+  isAuthenticatedAdmin,
+  LmsAuthProfile,
+  subscribeAuthSession,
+  verifyAdminAccessNow,
+} from '../store/authSession';
 import {
   CohortSharedState,
-  LiveMcqOptionKey,
-  SEEDED_MCQS,
-  addCustomMcq,
-  closeLiveMcq,
   getCohortState,
-  pushLiveMcq,
-  revealLiveMcq,
   sendMentorFeedback,
   setCohortPhaseLock,
   subscribeCohortState,
 } from '../store/cohortSync';
 import {
-  closeRemoteLiveMcq,
   exportCsvDownload,
   fetchAvailableCohorts,
   fetchInstructorCohortSnapshot,
   InstructorCohortSnapshot,
   InstructorLearnerRunRow,
-  pushRemoteLiveMcq,
-  revealRemoteLiveMcq,
   sendRemoteMentorFeedback,
   setRemoteCohortPhaseLock,
   subscribeInstructorCohort,
@@ -59,7 +53,7 @@ import {
 import {
   PHASE1_DECISIONS,
   PHASE1_MCQS,
-  PHASE1_PROCESS_MAP_ROWS,
+  PHASE1_SHORT_ANSWERS,
 } from '../data/northstarPhase1Data';
 import {
   Phase2DrawerMode,
@@ -68,6 +62,7 @@ import {
   useNorthstarPhase2Store,
 } from '../store/useNorthstarPhase2Store';
 import {
+  PHASE2_CHARTER_BLOCKS,
   PHASE2_DECISIONS,
   PHASE2_MCQS,
   PHASE2_STAKEHOLDERS,
@@ -127,8 +122,6 @@ import {
   useNorthstarPhase8Store,
 } from '../store/useNorthstarPhase8Store';
 
-const INSTRUCTOR_PASSCODE = 'AIVALYTICS2026';
-
 const PHASE1_SCENES: {
   scene: Phase1Scene;
   code: string;
@@ -137,11 +130,11 @@ const PHASE1_SCENES: {
   drawer: Phase1DrawerMode;
 }[] = [
   { scene: 1, code: 'Scene 01', title: 'Assignment Brief', subtitle: 'Kickoff & Role', drawer: null },
-  { scene: 2, code: 'Scene 02', title: 'Ravi Menon’s Cabin', subtitle: 'Docs & MCQs 1–2', drawer: 'ravi_docs' },
-  { scene: 3, code: 'Scene 03', title: 'Vikram Shah · Finance', subtitle: 'Economics & MCQs 3–4', drawer: 'vikram_finance' },
-  { scene: 4, code: 'Scene 04', title: 'Meera Iyer · Ops Floor', subtitle: 'Tickets & MCQ 5', drawer: 'meera_floor' },
-  { scene: 5, code: 'Scene 05', title: 'PM Workstation', subtitle: '4×4 Process Map', drawer: 'pm_workstation' },
-  { scene: 6, code: 'Scene 06', title: 'Ravi Menon Debrief', subtitle: '3 Executive Decisions', drawer: 'ravi_debrief' },
+  { scene: 2, code: 'Scene 02', title: 'Ravi Menon’s Cabin', subtitle: 'Docs & Q1–Q2', drawer: 'ravi_docs' },
+  { scene: 3, code: 'Scene 03', title: 'Vikram Shah · Finance', subtitle: 'Economics & Q3–Q4', drawer: 'vikram_finance' },
+  { scene: 4, code: 'Scene 04', title: 'Meera Iyer · Ops Floor', subtitle: 'Tickets & Q5–Q16', drawer: 'meera_floor' },
+  { scene: 5, code: 'Scene 05', title: 'PM Workstation', subtitle: 'As-Is Map (Q17–Q20)', drawer: 'pm_workstation' },
+  { scene: 6, code: 'Scene 06', title: 'Ravi Menon Debrief', subtitle: 'Decisions (Q21–Q24)', drawer: 'ravi_debrief' },
   { scene: 7, code: 'Scene 07', title: 'Phase 1 Complete', subtitle: 'Scorecard & PDF', drawer: 'phase1_complete' },
 ];
 
@@ -152,12 +145,12 @@ const PHASE2_SCENES: {
   subtitle: string;
   drawer: Phase2DrawerMode;
 }[] = [
-  { scene: 1, code: 'Scene 01', title: 'Northstar Ultimatum', subtitle: 'Email & MCQ 1', drawer: 'client_email' },
-  { scene: 2, code: 'Scene 02', title: 'Ravi Initiation', subtitle: 'Concepts, MCQ 2 & Dec 1', drawer: 'ravi_initiation' },
-  { scene: 3, code: 'Scene 03', title: 'Stakeholder Discovery', subtitle: '6 Interviews & MCQ 3', drawer: 'stakeholder_interview' },
-  { scene: 4, code: 'Scene 04', title: 'Problem Statement', subtitle: 'Options, Draft, MCQ 4 & Dec 2', drawer: 'problem_statement' },
-  { scene: 5, code: 'Scene 05', title: 'Goals, Scope & Metrics', subtitle: 'Exercises, MCQ 5 & Dec 3', drawer: 'goals_scope_metrics' },
-  { scene: 6, code: 'Scene 06', title: 'Project Charter Builder', subtitle: '14-Field Charter (40 pts)', drawer: 'charter_builder' },
+  { scene: 1, code: 'Scene 01', title: 'Northstar Ultimatum', subtitle: 'Email & Q1–Q2', drawer: 'client_email' },
+  { scene: 2, code: 'Scene 02', title: 'Ravi Initiation', subtitle: 'Concepts & Q3–Q5', drawer: 'ravi_initiation' },
+  { scene: 3, code: 'Scene 03', title: 'Stakeholder Discovery', subtitle: '6 Cards & Q6–Q15', drawer: 'stakeholder_interview' },
+  { scene: 4, code: 'Scene 04', title: 'Decisions Part A', subtitle: 'Framing & Scope (Q16–Q21)', drawer: 'problem_statement' },
+  { scene: 5, code: 'Scene 05', title: 'Decisions Part B', subtitle: 'Metrics & Risk (Q22–Q27)', drawer: 'goals_scope_metrics' },
+  { scene: 6, code: 'Scene 06', title: 'Project Charter Builder', subtitle: '3 Blocks · Q28–Q30 (40 pts)', drawer: 'charter_builder' },
   { scene: 7, code: 'Scene 07', title: 'Charter Approval', subtitle: 'Scorecard & PDF', drawer: 'phase2_complete' },
 ];
 
@@ -217,11 +210,13 @@ const PHASE5_SCENES: {
 
 export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) => {
   const [auth, setAuth] = useState<LmsAuthProfile>(() => getAuthSession());
-  const [unlocked, setUnlocked] = useState(() =>
-    isSupabaseConfigured ? auth.role === 'ADMIN' : false
+  const [adminVerified, setAdminVerified] = useState<boolean>(() =>
+    isAuthenticatedAdmin(getAuthSession())
   );
-  const [passcode, setPasscode] = useState('');
-  const [error, setError] = useState('');
+  const [verifyingAdmin, setVerifyingAdmin] = useState<boolean>(
+    () => isSupabaseConfigured && getAuthSession().status !== 'unauthenticated'
+  );
+  const unlocked = adminVerified && isAuthenticatedAdmin(auth);
   const [activeTab, setActiveTab] = useState<'northstar_p1' | 'northstar_p2' | 'northstar_p3' | 'northstar_p4' | 'northstar_p5' | 'northstar_p6' | 'northstar_p7' | 'northstar_p8' | 'cohort'>(() =>
     isSupabaseConfigured
       ? 'cohort'
@@ -280,23 +275,36 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
   const [p8ReviewOutcome, setP8ReviewOutcome] = useState<ProjectCompletionOutcome>('Project successfully completed');
   const [demoStakeholderIdx, setDemoStakeholderIdx] = useState(0);
 
-  // Custom MCQ form
-  const [qText, setQText] = useState('');
-  const [optA, setOptA] = useState('');
-  const [optB, setOptB] = useState('');
-  const [optC, setOptC] = useState('');
-  const [optD, setOptD] = useState('');
-  const [optimal, setOptimal] = useState<LiveMcqOptionKey>('B');
-  const [explanation, setExplanation] = useState('');
-
   useEffect(() => subscribeCohortState(setCohort), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!isSupabaseConfigured) {
+      setAdminVerified(false);
+      setVerifyingAdmin(false);
+      return;
+    }
+    const alreadyAdmin = isAuthenticatedAdmin(getAuthSession());
+    setVerifyingAdmin(!alreadyAdmin);
+    void verifyAdminAccessNow()
+      .then((ok) => {
+        if (cancelled) return;
+        setAdminVerified(ok);
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setVerifyingAdmin(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     return subscribeAuthSession((next) => {
       setAuth(next);
-      if (isSupabaseConfigured) {
-        setUnlocked(next.status === 'authenticated' && next.role === 'ADMIN');
-      }
+      setAdminVerified(isAuthenticatedAdmin(next));
     });
   }, []);
 
@@ -341,39 +349,23 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
     });
   }, [unlocked, selectedCohort, selectedProject]);
 
-  const handleUnlock = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isSupabaseConfigured) {
-      setError('Supabase mode is active: passcodes are disabled. Sign in with an LMS ADMIN account.');
-      return;
-    }
-    if (passcode.trim().toUpperCase() === INSTRUCTOR_PASSCODE) {
-      setUnlocked(true);
-      setError('');
-    } else {
-      setError('Invalid instructor passcode (use AIVALYTICS2026).');
-    }
-  };
-
-  if (isSupabaseConfigured && (!unlocked || auth.role !== 'ADMIN')) {
+  if (verifyingAdmin) {
     return (
       <div className="w-full h-full bg-[#F5F7F6] text-[#17211C] flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white rounded-2xl border border-red-200 shadow-xl p-6 space-y-4">
+        <div className="max-w-md w-full bg-white rounded-2xl border border-[#064E3B]/15 shadow-xl p-6 space-y-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center">
-              <ShieldAlert className="w-5 h-5" />
-            </div>
+            <div className="w-6 h-6 rounded-full border-2 border-[#064E3B]/20 border-t-[#064E3B] animate-spin shrink-0" />
             <div>
-              <h1 className="text-lg font-bold text-red-900">Instructor Access Restricted</h1>
+              <h1 className="text-base font-bold text-[#064E3B]">Verifying Admin Access</h1>
               <p className="text-xs text-[#17211C]/70">
-                Instructor Control Room requires an authenticated LMS ADMIN account.
+                Checking your live AIvalytics LMS ADMIN permissions...
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onExit}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#064E3B] text-white text-xs font-bold cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-[#064E3B]/20 text-xs font-semibold text-[#064E3B] cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Back to Simulation
@@ -386,48 +378,29 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
   if (!unlocked) {
     return (
       <div className="w-full h-full bg-[#F5F7F6] text-[#17211C] flex items-center justify-center p-6">
-        <form
-          onSubmit={handleUnlock}
-          className="max-w-md w-full bg-white rounded-2xl border border-[#064E3B]/15 shadow-xl p-6 space-y-4"
-        >
+        <div className="max-w-md w-full bg-white rounded-2xl border border-red-200 shadow-xl p-6 space-y-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#064E3B] text-[#FFD43B] flex items-center justify-center">
-              <KeyRound className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
+              <ShieldAlert className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-[#064E3B]">Instructor Control Room</h1>
+              <h1 className="text-lg font-bold text-red-900">Instructor Access Restricted</h1>
               <p className="text-xs text-[#17211C]/70">
-                Instructor / Admin role required (Passcode: AIVALYTICS2026)
+                {isSupabaseConfigured
+                  ? 'Only LMS accounts with the ADMIN role can access the Instructor Control Room.'
+                  : 'Instructor Control Room requires an authenticated LMS ADMIN session (offline passcode access is disabled).'}
               </p>
             </div>
           </div>
-
-          <input
-            type="password"
-            value={passcode}
-            onChange={(e) => setPasscode(e.target.value)}
-            placeholder="Enter instructor passcode"
-            className="w-full px-3 py-2 rounded-xl border border-[#064E3B]/20 text-sm focus:outline-none focus:border-[#0F766E]"
-          />
-          {error && <p className="text-xs text-red-600 font-medium">{error}</p>}
-
-          <div className="flex items-center justify-between gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onExit}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#064E3B]/20 text-xs font-semibold cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Back to Simulation
-            </button>
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-xl bg-[#FFD43B] hover:bg-[#fcc419] text-[#17211C] text-xs font-bold cursor-pointer"
-            >
-              Unlock Instructor Mode
-            </button>
-          </div>
-        </form>
+          <button
+            type="button"
+            onClick={onExit}
+            className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#064E3B] text-white text-xs font-bold cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to Simulation
+          </button>
+        </div>
       </div>
     );
   }
@@ -1309,19 +1282,19 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <span>MCQs</span>
-                  <p className="text-lg font-bold">{p2Totals.mcqPoints} / 25</p>
+                  <span>Initiation (Q1–Q5)</span>
+                  <p className="text-lg font-bold">{p2Totals.initiationPoints} / 25</p>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <span>Stakeholders</span>
-                  <p className="text-lg font-bold">{p2Totals.investigationPoints} / 20</p>
+                  <span>Stakeholders (Q6–Q15)</span>
+                  <p className="text-lg font-bold">{p2Totals.stakeholderPoints} / 20</p>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <span>Decisions</span>
+                  <span>Decisions (Q16–Q27)</span>
                   <p className="text-lg font-bold">{p2Totals.decisionPoints} / 15</p>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <span>Project Charter</span>
+                  <span>Project Charter (Q28–Q30)*</span>
                   <p className="text-lg font-bold">{p2Totals.charterPoints} / 40</p>
                 </div>
               </div>
@@ -1366,16 +1339,16 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
               })()}
             </div>
 
-            {/* MCQs & Decisions Answer Keys */}
-            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3">
+            {/* Phase 2 Trainer Edition Answer Keys (Q1–Q30) */}
+            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-4">
               <h2 className="text-sm font-bold text-[#064E3B]">
-                Phase 2 MCQ &amp; Managerial Decision Answer Keys
+                Phase 2 Answer Keys &amp; Charter Rubrics (Trainer Only · 30 Items · 100 Marks)
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                 {PHASE2_MCQS.map((m) => (
                   <div key={m.id} className="border border-slate-200 rounded-xl p-3 space-y-1">
                     <p className="font-bold text-[#064E3B]">
-                      {m.title} · Correct: {m.correct} ({m.points} pts)
+                      {m.title} · Correct: {m.correct} ({m.points} {m.points === 1 ? 'pt' : 'pts'})
                     </p>
                     <p className="text-slate-700">{m.options[m.correct]}</p>
                     <p className="text-slate-500">{m.correctFeedback}</p>
@@ -1384,10 +1357,26 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                 {PHASE2_DECISIONS.map((d) => (
                   <div key={d.id} className="border border-slate-200 rounded-xl p-3 space-y-1 bg-amber-50/40">
                     <p className="font-bold text-[#0F766E]">
-                      {d.title} · Correct: {d.correct} ({d.points} pts)
+                      {d.title} · Correct: {d.correct} ({d.points} {d.points === 1 ? 'pt' : 'pts'})
                     </p>
                     <p className="text-slate-700">{d.options[d.correct]}</p>
                     <p className="text-slate-500">{d.feedback}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="space-y-3 pt-2 border-t border-slate-200">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F766E]">
+                  Project Charter Structured Response Rubrics (Q28–Q30 · 40 Marks)
+                </h3>
+                {PHASE2_CHARTER_BLOCKS.map((b) => (
+                  <div key={b.id} className="border border-emerald-200 bg-emerald-50/40 rounded-xl p-3.5 text-xs space-y-1.5">
+                    <p className="font-bold text-[#064E3B]">{b.title} ({b.maxPoints} marks)</p>
+                    <p className="text-slate-700"><strong>Example strong response:</strong> {b.exampleStrongResponse}</p>
+                    <ul className="list-disc pl-4 text-[11px] text-slate-600">
+                      {b.trainerRubric.map((r) => (
+                        <li key={r.label}>{r.label} ({r.points})</li>
+                      ))}
+                    </ul>
                   </div>
                 ))}
               </div>
@@ -1512,19 +1501,19 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
 
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
                 <div className="p-3 rounded-xl bg-[#F5F7F6] border border-[#064E3B]/10">
-                  <p className="text-[11px] text-[#17211C]/65">MCQs</p>
-                  <p className="text-base font-mono font-bold text-[#064E3B]">{p1Totals.mcqPoints} / 25</p>
+                  <p className="text-[11px] text-[#17211C]/65">Commercial (Q1–Q4)</p>
+                  <p className="text-base font-mono font-bold text-[#064E3B]">{p1Totals.commercialPoints} / 25</p>
                 </div>
                 <div className="p-3 rounded-xl bg-[#F5F7F6] border border-[#064E3B]/10">
-                  <p className="text-[11px] text-[#17211C]/65">Investigation</p>
+                  <p className="text-[11px] text-[#17211C]/65">Investigation (Q5–Q16)*</p>
                   <p className="text-base font-mono font-bold text-[#064E3B]">{p1Totals.invPoints} / 15</p>
                 </div>
                 <div className="p-3 rounded-xl bg-[#F5F7F6] border border-[#064E3B]/10">
-                  <p className="text-[11px] text-[#17211C]/65">Process Map</p>
+                  <p className="text-[11px] text-[#17211C]/65">As-Is Map (Q17–Q20)</p>
                   <p className="text-base font-mono font-bold text-[#064E3B]">{p1Totals.processPoints} / 40</p>
                 </div>
                 <div className="p-3 rounded-xl bg-[#F5F7F6] border border-[#064E3B]/10">
-                  <p className="text-[11px] text-[#17211C]/65">Decisions</p>
+                  <p className="text-[11px] text-[#17211C]/65">Decisions (Q21–Q24)</p>
                   <p className="text-base font-mono font-bold text-[#064E3B]">{p1Totals.decisionPoints} / 20</p>
                 </div>
                 <div className="p-3 rounded-xl bg-[#064E3B] text-white">
@@ -1542,23 +1531,22 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/70 border border-[#064E3B]/15 text-xs">
                 <span className="font-semibold text-[#064E3B]">Performance Band: {p1Totals.band}</span>
                 <span className="font-mono text-[11px] text-[#17211C]/70">
-                  Reviewed Docs: {p1.reviewedDocs.length} · Notes Captured: {p1.notes.length} · Process Map Submitted:{' '}
+                  Short Answers (provisional): {p1Totals.shortAnswerPoints}/6 · Process Map Submitted:{' '}
                   {p1.processMapSubmitted ? 'Yes' : 'No'}
                 </span>
               </div>
             </div>
 
-            {/* 2. Hidden Answer Keys & Explanations */}
+            {/* 2. Trainer Edition Answer Keys & Rubrics (ADMIN Only) */}
             <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-5">
               <h2 className="text-sm font-bold text-[#064E3B] flex items-center gap-2">
                 <FileText className="w-4 h-4 text-[#0F766E]" />
-                Hidden Answer Keys &amp; Explanations
+                Trainer Answer Keys &amp; Short-Answer Rubrics (24 Items · 100 Marks)
               </h2>
 
-              {/* 5 MCQs */}
               <div className="space-y-2.5">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F766E]">
-                  Phase 1 MCQs ({PHASE1_MCQS.length})
+                  Part 1–3 MCQs ({PHASE1_MCQS.length} items — Q1–Q4, Q5–Q7, Q9–Q11, Q13–Q15, Q17–Q20)
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {PHASE1_MCQS.map((q) => (
@@ -1568,8 +1556,8 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-[#064E3B]">{q.title}</span>
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-100 text-[#064E3B] font-bold">
-                          Key: {q.correct} ({q.points} pts)
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-100 text-[#064E3B] font-bold shrink-0">
+                          Key: {q.correct} ({q.points} {q.points === 1 ? 'pt' : 'pts'})
                         </span>
                       </div>
                       <p className="text-[#17211C] font-medium">{q.prompt}</p>
@@ -1585,43 +1573,39 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                 </div>
               </div>
 
-              {/* 4 Process Map Rows */}
               <div className="space-y-2.5">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F766E]">
-                  4×4 Process Map Answer Key ({PHASE1_PROCESS_MAP_ROWS.length} Rows)
+                  Complaint Investigation Short-Answer Rubrics ({PHASE1_SHORT_ANSWERS.length} items · 6 marks)
                 </h3>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-[#064E3B]/15 text-[#17211C]/65">
-                        <th className="py-2 pr-3">Stage</th>
-                        <th className="py-2 pr-3">Exact Task</th>
-                        <th className="py-2 pr-3">Required Info</th>
-                        <th className="py-2 pr-3">Owner</th>
-                        <th className="py-2">Bottleneck</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {PHASE1_PROCESS_MAP_ROWS.map((row) => (
-                        <tr key={row.key} className="border-b border-[#064E3B]/10 align-top">
-                          <td className="py-2 pr-3 font-bold text-[#064E3B] whitespace-nowrap">{row.label}</td>
-                          <td className="py-2 pr-3">{row.answerKey.exactTask}</td>
-                          <td className="py-2 pr-3">{row.answerKey.requiredInfo}</td>
-                          <td className="py-2 pr-3 whitespace-nowrap">{row.answerKey.owner}</td>
-                          <td className="py-2">{row.answerKey.bottlenecks}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {PHASE1_SHORT_ANSWERS.map((sa) => (
+                    <div
+                      key={sa.id}
+                      className="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200 space-y-1.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#064E3B]">{sa.title}</span>
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold shrink-0">
+                          {sa.points} pts
+                        </span>
+                      </div>
+                      <p className="text-slate-800 font-medium">{sa.prompt}</p>
+                      <p className="text-[11px] text-slate-600">
+                        <strong>Expected:</strong> {sa.expectedResponse}
+                      </p>
+                      <p className="text-[11px] text-[#064E3B]">
+                        <strong>Learner Draft:</strong> {p1.shortAnswers?.[sa.id]?.trim() || '—'}
+                      </p>
+                    </div>
+                  ))}
                 </div>
               </div>
 
-              {/* 3 Decisions */}
               <div className="space-y-2.5">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F766E]">
-                  Executive Decisions ({PHASE1_DECISIONS.length})
+                  Part 4 — Managerial Decisions ({PHASE1_DECISIONS.length} items · Q21–Q24 · 20 marks)
                 </h3>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {PHASE1_DECISIONS.map((dec) => (
                     <div
                       key={dec.id}
@@ -1629,7 +1613,7 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-[#064E3B]">{dec.title}</span>
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-100 text-[#064E3B] font-bold">
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-100 text-[#064E3B] font-bold shrink-0">
                           Key: {dec.correct} ({dec.points} pts)
                         </span>
                       </div>
@@ -2208,199 +2192,39 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
           )}
         </div>
 
-        {/* Live Feedback & MCQs */}
-        {(() => {
-          const liveCustomMcqs = isSupabaseConfigured
-            ? (remoteSnapshot?.customMcqs ?? [])
-            : cohort.customMcqs;
-          const liveActiveMcq = isSupabaseConfigured
-            ? (remoteSnapshot?.activeMcq ?? null)
-            : cohort.activeMcq;
-          const liveResponses = isSupabaseConfigured
-            ? (remoteSnapshot?.mcqResponses ?? [])
-            : cohort.responses;
-          const liveAllMcqs = [...SEEDED_MCQS, ...liveCustomMcqs];
-
-          return (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3 text-xs">
-                <h2 className="text-sm font-bold text-[#064E3B]">Broadcast Mentor Feedback</h2>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={feedbackText}
-                    onChange={(e) => setFeedbackText(e.target.value)}
-                    placeholder="Send live Zoom feedback to all learners..."
-                    className="flex-1 px-3 py-2 rounded-xl border border-[#064E3B]/20"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isSupabaseConfigured && selectedCohort) {
-                        void sendRemoteMentorFeedback(selectedCohort, selectedProject, feedbackText).then(() =>
-                          reloadRemoteSnapshot()
-                        );
-                      } else {
-                        sendMentorFeedback(feedbackText);
-                      }
-                      setFeedbackText('');
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-[#064E3B] text-white font-bold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    Send
-                  </button>
-                </div>
-                <div className="space-y-2 pt-2 border-t border-[#064E3B]/10">
-                  <p className="font-bold text-[#064E3B]">Push Live MCQ</p>
-                  {liveAllMcqs.map((m) => (
-                    <div key={m.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#F5F7F6]">
-                      <span className="truncate font-medium">{m.question}</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (isSupabaseConfigured && selectedCohort) {
-                            void pushRemoteLiveMcq(selectedCohort, selectedProject, m, false).then(() =>
-                              reloadRemoteSnapshot()
-                            );
-                          } else {
-                            pushLiveMcq(m);
-                          }
-                        }}
-                        className="px-2.5 py-1 rounded bg-[#FFD43B] text-[#17211C] font-bold shrink-0 cursor-pointer"
-                      >
-                        Push
-                      </button>
-                    </div>
-                  ))}
-                  {liveActiveMcq && (
-                    <div className="space-y-2 pt-1">
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isSupabaseConfigured && selectedCohort) {
-                              void revealRemoteLiveMcq(selectedCohort, selectedProject).then(() =>
-                                reloadRemoteSnapshot()
-                              );
-                            } else {
-                              revealLiveMcq();
-                            }
-                          }}
-                          className="px-3 py-1.5 rounded-lg bg-[#0F766E] text-white font-bold cursor-pointer"
-                        >
-                          Reveal Answer ({liveResponses.length} replies)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isSupabaseConfigured && selectedCohort) {
-                              void closeRemoteLiveMcq(selectedCohort, selectedProject).then(() =>
-                                reloadRemoteSnapshot()
-                              );
-                            } else {
-                              closeLiveMcq();
-                            }
-                          }}
-                          className="px-3 py-1.5 rounded-lg border border-[#064E3B]/20 font-semibold cursor-pointer"
-                        >
-                          Close MCQ
-                        </button>
-                      </div>
-                      {liveResponses.length > 0 && (
-                        <div className="p-2.5 rounded-lg bg-[#F5F7F6] space-y-1 text-[11px]">
-                          {liveResponses.map((r) => (
-                            <div key={r.learnerId} className="flex items-center justify-between gap-2">
-                              <span className="font-semibold">
-                                {r.learnerName}: Option {r.option}
-                              </span>
-                              {r.rationale && (
-                                <span className="truncate text-[#17211C]/70">{r.rationale}</span>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-2.5 text-xs">
-                <h2 className="text-sm font-bold text-[#064E3B] flex items-center gap-1.5">
-                  <Plus className="w-4 h-4" />
-                  Create Custom Live MCQ
-                </h2>
-                <input
-                  type="text"
-                  value={qText}
-                  onChange={(e) => setQText(e.target.value)}
-                  placeholder="Question..."
-                  className="w-full px-3 py-1.5 rounded-lg border border-[#064E3B]/20"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <input value={optA} onChange={(e) => setOptA(e.target.value)} placeholder="Option A" className="px-2.5 py-1.5 rounded-lg border border-[#064E3B]/20" />
-                  <input value={optB} onChange={(e) => setOptB(e.target.value)} placeholder="Option B" className="px-2.5 py-1.5 rounded-lg border border-[#064E3B]/20" />
-                  <input value={optC} onChange={(e) => setOptC(e.target.value)} placeholder="Option C" className="px-2.5 py-1.5 rounded-lg border border-[#064E3B]/20" />
-                  <input value={optD} onChange={(e) => setOptD(e.target.value)} placeholder="Option D" className="px-2.5 py-1.5 rounded-lg border border-[#064E3B]/20" />
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold">Optimal:</span>
-                  {(['A', 'B', 'C', 'D'] as LiveMcqOptionKey[]).map((k) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setOptimal(k)}
-                      className={`px-2 py-1 rounded font-bold cursor-pointer ${
-                        optimal === k ? 'bg-[#064E3B] text-white' : 'bg-[#F5F7F6]'
-                      }`}
-                    >
-                      {k}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  type="text"
-                  value={explanation}
-                  onChange={(e) => setExplanation(e.target.value)}
-                  placeholder="Debrief explanation..."
-                  className="w-full px-3 py-1.5 rounded-lg border border-[#064E3B]/20"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!qText.trim() || !optA.trim() || !optB.trim()) return;
-                    const mcq = {
-                      id: `custom-${Date.now()}`,
-                      question: qText.trim(),
-                      options: { A: optA, B: optB, C: optC || 'N/A', D: optD || 'N/A' },
-                      optimal,
-                      explanation: explanation || 'Mentor debrief.',
-                    };
-                    if (isSupabaseConfigured && selectedCohort) {
-                      void pushRemoteLiveMcq(selectedCohort, selectedProject, mcq, true).then(() =>
-                        reloadRemoteSnapshot()
-                      );
-                    } else {
-                      addCustomMcq(mcq);
-                      pushLiveMcq(mcq);
-                    }
-                    setQText('');
-                    setOptA('');
-                    setOptB('');
-                    setOptC('');
-                    setOptD('');
-                    setExplanation('');
-                  }}
-                  className="w-full py-2 rounded-xl bg-[#FFD43B] hover:bg-[#fcc419] text-[#17211C] font-bold cursor-pointer inline-flex items-center justify-center gap-1.5"
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  Save & Push Custom MCQ Live
-                </button>
-              </div>
-            </div>
-          );
-        })()}
+        {/* Live Mentor Feedback */}
+        <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3 text-xs">
+          <h2 className="text-sm font-bold text-[#064E3B]">Broadcast Mentor Feedback</h2>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={feedbackText}
+              onChange={(e) => setFeedbackText(e.target.value)}
+              placeholder="Send live Zoom feedback to all learners..."
+              className="flex-1 px-3 py-2 rounded-xl border border-[#064E3B]/20"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                if (isSupabaseConfigured && selectedCohort) {
+                  void sendRemoteMentorFeedback(selectedCohort, selectedProject, feedbackText).then(() =>
+                    reloadRemoteSnapshot()
+                  );
+                } else {
+                  sendMentorFeedback(feedbackText);
+                }
+                setFeedbackText('');
+              }}
+              className="px-3.5 py-2 rounded-xl bg-[#064E3B] text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+              Send
+            </button>
+          </div>
+          <p className="text-[11px] text-[#17211C]/65">
+            All assessment questions and MCQs are hardcoded inside the simulator phase modules (no dynamic MCQ DB queries).
+          </p>
+        </div>
           </>
         )}
       </div>

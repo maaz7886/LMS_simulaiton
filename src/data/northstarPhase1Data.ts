@@ -560,169 +560,716 @@ export const PHASE1_TICKETS: ComplaintTicket[] = [
 
 export type McqOptionKey = 'A' | 'B' | 'C' | 'D';
 
+export type Phase1Part = 'commercial' | 'investigation' | 'process_map';
+
 export interface Phase1Mcq {
-  id: 'mcq1' | 'mcq2' | 'mcq3' | 'mcq4' | 'mcq5';
-  scene: number;
+  id: string;
+  number: number;
+  part: Phase1Part;
+  scene: 2 | 3 | 4 | 5;
+  ticketId?: TicketId;
+  rowKey?: ProcessRowKey;
   speaker: string;
   title: string;
   prompt: string;
   options: Record<McqOptionKey, string>;
   correct: McqOptionKey;
   correctFeedback: string;
-  incorrectFeedback: string;
+  optionExplanations: Record<McqOptionKey, string>;
   competencyLabel: string;
   points: number;
 }
 
-export const PHASE1_MCQS: Phase1Mcq[] = [
-  {
-    id: 'mcq1',
-    scene: 2,
-    speaker: 'Ravi Menon',
-    title: 'MCQ 1 — Client Acquisition',
-    prompt: 'Another supplier quoted $4.81M, while we quoted $4.96M. Why might Northstar still select us?',
-    options: {
-      A: 'The highest quotation always wins.',
-      B: 'Price, experience and delivery capability influence supplier selection.',
-      C: 'Northstar must select an Indian company.',
-      D: 'Contract value is irrelevant.',
-    },
-    correct: 'B',
-    correctFeedback: 'Exactly. Clients evaluate overall ability to deliver: experience, capability, risk, and commercial terms.',
-    incorrectFeedback: 'Review DOC-02: consider what a client risks by choosing a cheaper supplier unable to meet SLAs.',
-    competencyLabel: 'AI-Native Project Management · Procurement',
-    points: 5,
-  },
-  {
-    id: 'mcq2',
-    scene: 2,
-    speaker: 'Ravi Menon',
-    title: 'MCQ 2 — Staff Augmentation',
-    prompt: 'Northstar defines complaint procedures while Sahyadri supplies professionals to execute them. Which model is this?',
-    options: {
-      A: 'Product licensing',
-      B: 'Revenue sharing',
-      C: 'Staff augmentation',
-      D: 'Software subscription',
-    },
-    correct: 'C',
-    correctFeedback: 'Correct. The client defines the SOPs and the service provider supplies trained professionals.',
-    incorrectFeedback: 'Check DOC-03: Northstar owns the SOPs while Sahyadri provides the 59 professionals.',
-    competencyLabel: 'AI-Native Project Management · Delivery Models',
-    points: 5,
-  },
-  {
-    id: 'mcq3',
-    scene: 3,
-    speaker: 'Vikram Shah',
-    title: 'MCQ 3 — Commercial Understanding',
-    prompt: 'Assume we deliver 1,000 billable hours at $28/hr billing and $11/hr cost. What is gross profit before other expenses?',
-    options: {
-      A: '$28,000',
-      B: '$11,000',
-      C: '$17,000',
-      D: '$39,000',
-    },
-    correct: 'C',
-    correctFeedback: 'Revenue is $28,000, delivery cost is $11,000, leaving $17,000 in gross profit.',
-    incorrectFeedback: 'Set the slider to 1,000 hours: Gross profit = Revenue ($28,000) − Cost ($11,000).',
-    competencyLabel: 'AI-Native Project Management · Financials',
-    points: 5,
-  },
-  {
-    id: 'mcq4',
-    scene: 3,
-    speaker: 'Vikram Shah',
-    title: 'MCQ 4 — Business Model Awareness',
-    prompt: 'In an hourly billing contract, what typically happens to service provider revenue if fewer human hours are billed?',
-    options: {
-      A: 'Revenue automatically doubles.',
-      B: 'Revenue increases immediately.',
-      C: 'Revenue decreases unless the commercial model changes.',
-      D: 'Client demand disappears.',
-    },
-    correct: 'C',
-    correctFeedback: 'In Time & Materials billing, fewer billable hours reduce revenue unless pricing shifts toward outcomes.',
-    incorrectFeedback: 'Under hourly T&M, revenue = hours × hourly rate.',
-    competencyLabel: 'AI-Native Product Management · Commercial Pressure',
-    points: 5,
-  },
-  {
-    id: 'mcq5',
-    scene: 4,
-    speaker: 'Meera Iyer',
-    title: 'MCQ 5 — Operational Bottleneck',
-    prompt: 'Based on Meera’s walkthrough and the timing breakdown (17m active vs 165m wait), where is most time lost?',
-    options: {
-      A: 'Typing the final customer greeting',
-      B: 'Waiting for policy verification, approvals, and cross-team handoffs',
-      C: 'Opening the complaint inbox',
-      D: 'Recording the ticket ID number',
-    },
-    correct: 'B',
-    correctFeedback: 'Waiting for policy verification, approvals, and handoffs accounts for 165 of 182 minutes.',
-    incorrectFeedback: 'Compare 17m active work against 120m waiting in Step 3 alone.',
-    competencyLabel: 'AI-Native Product Management · Bottleneck Diagnosis',
-    points: 5,
-  },
-];
+export interface Phase1ShortAnswer {
+  id: 'p1_q8' | 'p1_q12' | 'p1_q16';
+  number: number;
+  scene: 4;
+  ticketId: TicketId;
+  speaker: string;
+  title: string;
+  prompt: string;
+  guidanceHint: string;
+  expectedResponse: string; // Trainer-only reference (InstructorScreen)
+  rubricCriteria: {
+    criterionA: { label: string; keywords: string[] };
+    criterionB: { label: string; keywords: string[] };
+  };
+  competencyLabel: string;
+  points: number;
+}
 
 export interface Phase1Decision {
-  id: 'dec1' | 'dec2' | 'dec3';
+  id: 'p1_q21' | 'p1_q22' | 'p1_q23' | 'p1_q24';
+  number: number;
   title: string;
   prompt: string;
   options: Record<McqOptionKey, string>;
   correct: McqOptionKey;
   feedback: string;
-  incorrectFeedback: string;
+  optionExplanations: Record<McqOptionKey, string>;
+  competencyLabel: string;
   points: number;
 }
 
-export const PHASE1_DECISIONS: Phase1Decision[] = [
+export const PHASE1_MCQS: Phase1Mcq[] = [
+  // Part 1 — Commercial and discovery judgment (Q1–Q4, 25 marks)
   {
-    id: 'dec1',
-    title: 'Decision 1 — Bottleneck Identification',
-    prompt: 'In the simulated operational timing data, which stage accounts for the largest amount of elapsed time?',
+    id: 'p1_q1',
+    number: 1,
+    part: 'commercial',
+    scene: 2,
+    speaker: 'Ravi Menon',
+    title: 'Q1 — Supplier Value and Due Diligence',
+    prompt:
+      "Northstar has a $4.81M alternative bid and Sahyadri's $4.96M proposal. The bank values complaint accuracy, turnaround and continuity. As Sahyadri's PM, what should you present to make the higher bid credible?",
     options: {
-      A: 'Reading the complaint (12m)',
-      B: 'Retrieving transaction details (19m)',
-      C: 'Checking bank policies (5m active + 120m wait = 125m)',
-      D: 'Sending the customer response (26m)',
+      A: 'A lower blended rate supported by an assumption that fewer experienced analysts will suffice.',
+      B: 'Evidence of comparable delivery, quality and staffing continuity, quantified against the price premium.',
+      C: 'A commitment to match the other bid after onboarding, without changing the delivery plan.',
+      D: 'Projected productivity gains from AI that have not yet been validated.',
     },
-    correct: 'C',
-    feedback: 'The policy step involves 5 minutes of active work and 120 minutes of waiting—the largest elapsed bottleneck.',
-    incorrectFeedback: 'Review the timing data: Check policies takes 125m total elapsed time.',
+    correct: 'B',
+    correctFeedback:
+      'The decision links the premium to demonstrated delivery outcomes and makes the trade-off explicit.',
+    optionExplanations: {
+      A: 'Lower experience may compromise the very service outcomes the bank values; the assumption needs validation.',
+      B: 'The decision links the premium to demonstrated delivery outcomes and makes the trade-off explicit.',
+      C: 'An unexamined discount risks making the proposed operating model commercially unsustainable.',
+      D: 'Unvalidated AI gains are hypotheses, not evidence of delivery capability.',
+    },
+    competencyLabel: 'AI-Native Project Management · Procurement',
     points: 6,
   },
   {
-    id: 'dec2',
-    title: 'Decision 2 — Human Judgment',
-    prompt: 'Which situation requires the greatest level of human judgment under the fictional Northstar rulebook?',
+    id: 'p1_q2',
+    number: 2,
+    part: 'commercial',
+    scene: 2,
+    speaker: 'Ravi Menon',
+    title: 'Q2 — Accountability in Staff Augmentation',
+    prompt:
+      "Northstar owns the complaint SOP and financial approval rules; Sahyadri supplies analysts. A queue grows because approvals depend on Northstar's reviewers. What is Sahyadri's most appropriate discovery action?",
     options: {
-      A: 'Reading a clearly written complaint',
-      B: 'Retrieving transaction records',
-      C: 'Applying policy to a suspected fraud exception',
-      D: 'Recording a ticket number',
+      A: 'Assume ownership of approval decisions because Sahyadri runs daily operations.',
+      B: 'Commit more analysts to intake and report the higher throughput as a resolution.',
+      C: 'Ask Northstar to own the entire investigation because it owns the SOP.',
+      D: 'Map the handoff, quantify queue delay, and agree with Northstar on approval ownership and escalation.',
     },
-    correct: 'C',
-    feedback: 'Suspected fraud exceptions involve risk, ambiguity, and specialist judgment.',
-    incorrectFeedback: 'Compare NS-001 (routine) against NS-003 ($1,200 unauthorized under SOP-FRD-901).',
+    correct: 'D',
+    correctFeedback:
+      "The action identifies the shared dependency and preserves the client's decision rights while addressing delivery risk.",
+    optionExplanations: {
+      A: "Operational execution does not confer authority to change the client's approval rules.",
+      B: 'More intake capacity can increase the approval backlog without addressing its constraint.',
+      C: "SOP ownership does not remove Sahyadri's responsibility to investigate delivery performance.",
+      D: "The action identifies the shared dependency and preserves the client's decision rights while addressing delivery risk.",
+    },
+    competencyLabel: 'AI-Native Project Management · Delivery Models',
+    points: 6,
+  },
+  {
+    id: 'p1_q3',
+    number: 3,
+    part: 'commercial',
+    scene: 3,
+    speaker: 'Vikram Shah',
+    title: 'Q3 — Commercial Viability of Automation',
+    prompt:
+      'Sahyadri bills Northstar $28 per analyst-hour and incurs $11 in direct analyst cost. A pilot suggests fewer analyst hours may be needed for the same complaint volume. The delivery head wants to scale immediately. What should the PM establish first?',
+    options: {
+      A: 'Whether verified capacity gains, client benefits and revised commercial terms can sustain delivery economics while preserving quality.',
+      B: 'Whether the $17 hourly spread remains unchanged; if it does, the business case is automatically sound.',
+      C: 'Whether staffing can be reduced at the same rate as active processing time, regardless of wait and approvals.',
+      D: 'Whether billed hours can be retained by reallocating time to manual checks even if they add no value.',
+    },
+    correct: 'A',
+    correctFeedback:
+      'This tests the commercial and operational implications of efficiency, not arithmetic; validate workload, risk, capacity and pricing assumptions together.',
+    optionExplanations: {
+      A: 'This tests the commercial and operational implications of efficiency, not arithmetic; validate workload, risk, capacity and pricing assumptions together.',
+      B: "A per-hour spread alone ignores fewer billable hours, transition costs and the client's value.",
+      C: 'Active time savings do not automatically translate into equivalent staffing savings or reduced approval queues.',
+      D: 'Retaining unnecessary work conflicts with improving client value and risks undermining trust.',
+    },
+    competencyLabel: 'AI-Native Project Management · Commercial Economics',
     points: 7,
   },
   {
-    id: 'dec3',
-    title: 'Decision 3 — Automation Opportunity',
-    prompt: 'Which activity would you investigate first for automation, based on repeatability and operational risk?',
+    id: 'p1_q4',
+    number: 4,
+    part: 'commercial',
+    scene: 3,
+    speaker: 'Vikram Shah',
+    title: 'Q4 — Discovery Before Solution Selection',
+    prompt:
+      'An executive proposes replacing complaint analysts with AI. The floor team says most delays occur outside active processing. Which discovery outcome would justify moving to initiation?',
     options: {
-      A: 'Automatically approving suspected fraud cases',
-      B: 'Retrieving relevant transaction details using verified identifiers and approved access',
-      C: 'Automatically issuing every refund',
-      D: 'Automatically rejecting incomplete complaints',
+      A: 'A demonstration that an AI model can summarize a complaint accurately.',
+      B: 'A fixed delivery date and estimated number of analysts to remove.',
+      C: 'A validated problem statement, baseline across complaint types, affected stakeholders, and a risk-bounded improvement opportunity.',
+      D: 'An automation roadmap based solely on the task taking the longest in one complaint.',
+    },
+    correct: 'C',
+    correctFeedback:
+      'This establishes evidence, measurable need and boundaries before choosing a solution.',
+    optionExplanations: {
+      A: 'A working component does not establish that it addresses the operational problem.',
+      B: 'Delivery and workforce commitments are premature before validating the problem and constraints.',
+      C: 'This establishes evidence, measurable need and boundaries before choosing a solution.',
+      D: 'One long task may be an outlier or an approval dependency; validate the pattern first.',
+    },
+    competencyLabel: 'AI-Native Product Management · Discovery',
+    points: 6,
+  },
+
+  // Part 2 — Complaint floor investigation MCQs (9 × 1 mark = 9 marks; short answers add 3 × 2 = 6 marks)
+  // NS-001 — Duplicate transaction ($100, routine)
+  {
+    id: 'p1_q5',
+    number: 5,
+    part: 'investigation',
+    scene: 4,
+    ticketId: 'NS-001',
+    speaker: 'Meera Iyer · NS-001',
+    title: 'Q5 — Distinguish Complaint Classification from Verification',
+    prompt:
+      'A customer says two $100 charges appeared. The message names a merchant but does not establish settlement. Which action produces the most reliable intake handoff?',
+    options: {
+      A: 'Classify it as a potential duplicate and capture the customer reference, date, amount and merchant for ledger verification.',
+      B: 'Classify it as confirmed duplicate because the amounts match and route it straight for reversal.',
+      C: 'Classify it as delayed refund until the customer provides an acquirer reference.',
+      D: 'Escalate as confirmed fraud because two entries appeared.',
+    },
+    correct: 'A',
+    correctFeedback:
+      "The PM should distinguish the customer's reported symptom from verified transaction facts; the evidence bundle supports the next task.",
+    optionExplanations: {
+      A: "The PM should distinguish the customer's reported symptom from verified transaction facts; the evidence bundle supports the next task.",
+      B: 'Matching amounts do not prove two settled debits; a temporary hold may be involved.',
+      C: 'A refund tracing reference is not the defining evidence for an initial duplicate-charge claim.',
+      D: 'Repeated transactions are not by themselves evidence of fraud.',
+    },
+    competencyLabel: 'AI-Native Product Management · Intake Evidence',
+    points: 1,
+  },
+  {
+    id: 'p1_q6',
+    number: 6,
+    part: 'investigation',
+    scene: 4,
+    ticketId: 'NS-001',
+    speaker: 'Meera Iyer · NS-001',
+    title: 'Q6 — Retrieve the Right Evidence',
+    prompt:
+      'In the ledger, two $100 entries appear. One may be a temporary hold. Which input is essential to distinguish a duplicate settled charge from a pending authorization?',
+    options: {
+      A: 'The original complaint text and a screenshot of the two displayed amounts.',
+      B: 'Both transaction IDs, settlement status, timestamps and merchant terminal codes.',
+      C: "The Northstar reversal threshold and the analyst's approval level.",
+      D: 'The final customer-response template and the merchant name.',
     },
     correct: 'B',
-    feedback: 'Retrieving transaction details is structured and repeatable while keeping human approvals intact.',
-    incorrectFeedback: 'Never auto-approve fraud or all refunds; look for a structured read/lookup step.',
-    points: 7,
+    correctFeedback:
+      'Ledger identifiers and statuses allow the analyst to compare the underlying transaction records.',
+    optionExplanations: {
+      A: 'Customer evidence supports intake but cannot establish settlement status.',
+      B: 'Ledger identifiers and statuses allow the analyst to compare the underlying transaction records.',
+      C: 'Eligibility rules help later, once the transaction facts are verified.',
+      D: 'The response template does not establish whether both transactions settled.',
+    },
+    competencyLabel: 'AI Foundation · Data Verification',
+    points: 1,
+  },
+  {
+    id: 'p1_q7',
+    number: 7,
+    part: 'investigation',
+    scene: 4,
+    ticketId: 'NS-001',
+    speaker: 'Meera Iyer · NS-001',
+    title: 'Q7 — Policy and Approval Boundary',
+    prompt:
+      "Suppose the ledger confirms two settled $100 entries. Northstar's SOP-DUP-104 has a $250 threshold, but the case requires Senior Analyst or Team Lead sign-off. What should the Complaint Analyst do?",
+    options: {
+      A: 'Send confirmation of reversal once the amount is below the threshold.',
+      B: 'Forward only the customer complaint to the Team Lead, leaving out the ledger proof.',
+      C: 'Prepare the verified eligibility check and evidence for the designated approval, then communicate only after approval.',
+      D: 'Route the case to the Fraud Specialist because all duplicated payments require fraud approval.',
+    },
+    correct: 'C',
+    correctFeedback:
+      'This separates evidence preparation from authorized judgment and prevents premature commitments.',
+    optionExplanations: {
+      A: 'Being within the threshold does not remove the documented sign-off.',
+      B: 'Incomplete evidence forces the approver to repeat investigation.',
+      C: 'This separates evidence preparation from authorized judgment and prevents premature commitments.',
+      D: 'The routine duplicate process already provides the appropriate route unless evidence warrants fraud escalation.',
+    },
+    competencyLabel: 'AI Agents & Orchestration · Approval Boundaries',
+    points: 1,
+  },
+
+  // NS-002 — Delayed refund ($250, medium risk)
+  {
+    id: 'p1_q9',
+    number: 9,
+    part: 'investigation',
+    scene: 4,
+    ticketId: 'NS-002',
+    speaker: 'Meera Iyer · NS-002',
+    title: 'Q9 — Handle Missing Trace Evidence',
+    prompt:
+      'A customer reports a $250 refund is late. Their message includes the original purchase and refund dates but no merchant ARN. Which intake decision best preserves progress?',
+    options: {
+      A: 'Treat the refund as unpaid and recommend provisional credit immediately.',
+      B: 'Suspend all investigation until the customer supplies the ARN.',
+      C: 'Classify as a duplicate payment and compare the purchase ledger entries.',
+      D: 'Record what is known, seek or trace the missing ARN where permitted, and distinguish claimed refund from verified credit.',
+    },
+    correct: 'D',
+    correctFeedback:
+      'This preserves the complaint classification, makes the evidence gap explicit and supports investigation without unauthorized action.',
+    optionExplanations: {
+      A: 'Provisional credit depends on policy and verified evidence, not the complaint alone.',
+      B: 'An ARN helps tracing, but discovery should determine what can be verified without it rather than assume a total stop.',
+      C: 'The described problem is delayed credit, not two settled purchases.',
+      D: 'This preserves the complaint classification, makes the evidence gap explicit and supports investigation without unauthorized action.',
+    },
+    competencyLabel: 'AI-Native Product Management · Intake Evidence',
+    points: 1,
+  },
+  {
+    id: 'p1_q10',
+    number: 10,
+    part: 'investigation',
+    scene: 4,
+    ticketId: 'NS-002',
+    speaker: 'Meera Iyer · NS-002',
+    title: 'Q10 — Diagnose the External Handoff',
+    prompt:
+      "The merchant says it issued the refund. Northstar's analyst has not established whether the acquirer transmitted the credit. What evidence and ownership should the PM map?",
+    options: {
+      A: 'Card-network settlement batch ID, acquirer trace and merchant credit timestamp; Complaint Analyst with Senior Analyst trace access if required.',
+      B: 'Merchant refund email and customer account balance; Complaint Analyst can deem the acquirer at fault.',
+      C: 'Business-day count alone; Senior Analyst should approve credit before tracing.',
+      D: "The customer's original purchase and merchant name; merchant alone is accountable for the entire bank-side investigation.",
+    },
+    correct: 'A',
+    correctFeedback:
+      'These trace fields distinguish merchant action from downstream transmission, and the access dependency identifies ownership.',
+    optionExplanations: {
+      A: 'These trace fields distinguish merchant action from downstream transmission, and the access dependency identifies ownership.',
+      B: 'An email and balance do not show where the credit is in the settlement chain.',
+      C: 'Policy timing cannot establish transmission status and does not replace evidence retrieval.',
+      D: "The merchant may hold useful evidence, but the bank's investigation remains its own responsibility.",
+    },
+    competencyLabel: 'AI-Native Project Management · Handoff Mapping',
+    points: 1,
+  },
+  {
+    id: 'p1_q11',
+    number: 11,
+    part: 'investigation',
+    scene: 4,
+    ticketId: 'NS-002',
+    speaker: 'Meera Iyer · NS-002',
+    title: 'Q11 — Interpret a Conditional Policy',
+    prompt:
+      'SOP-REF-208 requires checking whether 10 business days have elapsed for provisional-credit review. The calendar shows 10 calendar days since refund confirmation. What is the defensible action?',
+    options: {
+      A: 'Treat the condition as met since the numerical threshold is ten.',
+      B: 'Use the business-day calendar and merchant credit receipt, then route the findings to the Senior Complaint Analyst.',
+      C: 'Start the ten-day count from complaint intake regardless of the documented refund evidence.',
+      D: 'Communicate that the customer will receive credit because the merchant confirmed the refund.',
+    },
+    correct: 'B',
+    correctFeedback:
+      'The documented policy calls for the business-day calculation and receipt; the authorized senior analyst owns the review.',
+    optionExplanations: {
+      A: 'Calendar days and business days are not interchangeable.',
+      B: 'The documented policy calls for the business-day calculation and receipt; the authorized senior analyst owns the review.',
+      C: 'Changing the starting event without policy evidence can produce an incorrect eligibility decision.',
+      D: 'Confirmation does not establish credit eligibility or approval.',
+    },
+    competencyLabel: 'AI Agents & Orchestration · Policy Interpretation',
+    points: 1,
+  },
+
+  // NS-003 — Unauthorized overseas transaction ($1,200, high risk)
+  {
+    id: 'p1_q13',
+    number: 13,
+    part: 'investigation',
+    scene: 4,
+    ticketId: 'NS-003',
+    speaker: 'Meera Iyer · NS-003',
+    title: 'Q13 — Recognize Risk and Escalate Correctly',
+    prompt:
+      'A customer reports an unauthorized $1,200 overseas charge. The complaint analyst has incomplete travel information. Under the fictional SOP-FRD-901, which response best balances evidence collection and risk?',
+    options: {
+      A: 'Complete all routine verification first, then decide whether to escalate.',
+      B: 'Classify as delayed refund until the cardholder supplies travel history.',
+      C: 'Flag the case immediately for a Fraud Specialist, capture available card possession/travel/merchant context, and record missing evidence.',
+      D: 'Ask the Customer Service Lead to authorize a reversal based on amount alone.',
+    },
+    correct: 'C',
+    correctFeedback:
+      'The case meets the documented specialist requirement; escalation and evidence capture can proceed together.',
+    optionExplanations: {
+      A: 'Mandatory escalation must not be delayed by completing every routine information field.',
+      B: 'A report of unauthorized overseas activity indicates a different risk path from a delayed refund.',
+      C: 'The case meets the documented specialist requirement; escalation and evidence capture can proceed together.',
+      D: 'Amount alone is not an authorization to reverse the transaction.',
+    },
+    competencyLabel: 'AI Agents & Orchestration · Fraud Escalation',
+    points: 1,
+  },
+  {
+    id: 'p1_q14',
+    number: 14,
+    part: 'investigation',
+    scene: 4,
+    ticketId: 'NS-003',
+    speaker: 'Meera Iyer · NS-003',
+    title: 'Q14 — Evaluate Evidence Limits',
+    prompt:
+      "The specialist retrieves geolocation, IP and device telemetry, AVS/CVV match codes and recent travel alerts. An IP country differs from the customer's stated location. Which conclusion is justified?",
+    options: {
+      A: 'The mismatch proves fraud, so the charge can be automatically reversed.',
+      B: 'A matching card verification code would prove the customer authorized it.',
+      C: 'Telemetry can be omitted because the amount and overseas location already trigger escalation.',
+      D: 'The signals inform specialist review but do not by themselves prove authorization or fraud; document the evidence and uncertainty.',
+    },
+    correct: 'D',
+    correctFeedback:
+      'The evidence supports risk assessment and investigation while preserving the human decision boundary.',
+    optionExplanations: {
+      A: 'An IP discrepancy is a risk signal, not conclusive proof.',
+      B: "A match code is one signal, not proof of the cardholder's intent.",
+      C: 'Escalation does not eliminate the need for evidence to support specialist judgment.',
+      D: 'The evidence supports risk assessment and investigation while preserving the human decision boundary.',
+    },
+    competencyLabel: 'AI Foundation · Evidence Limits',
+    points: 1,
+  },
+  {
+    id: 'p1_q15',
+    number: 15,
+    part: 'investigation',
+    scene: 4,
+    ticketId: 'NS-003',
+    speaker: 'Meera Iyer · NS-003',
+    title: 'Q15 — Preserve the Control Boundary',
+    prompt:
+      'The PM sees a repeatable fraud rule: transactions above $500 or overseas fraud require specialist human judgment. What can an AI-assisted workflow responsibly standardize in this case?',
+    options: {
+      A: 'Flag eligible cases, retrieve approved evidence, prepare the affidavit/chargeback-window checklist and route to the authorized specialist.',
+      B: 'Automatically determine liability whenever all evidence fields are populated.',
+      C: 'Allow the Complaint Analyst to approve when the AI assigns high confidence.',
+      D: 'Send the final fraud determination when the system predicts specialist approval.',
+    },
+    correct: 'A',
+    correctFeedback:
+      'This standardizes administrative work while retaining the mandatory specialist decision and sign-off.',
+    optionExplanations: {
+      A: 'This standardizes administrative work while retaining the mandatory specialist decision and sign-off.',
+      B: 'Complete inputs do not substitute for specialist judgment.',
+      C: "Model confidence does not change the policy's authority boundary.",
+      D: 'Predicted approval is not actual approval; customer communications require the authorized decision.',
+    },
+    competencyLabel: 'AI Agents & Orchestration · Human-in-the-Loop',
+    points: 1,
+  },
+
+  // Part 3 — As-Is Process Map MCQs (Q17–Q20, 4 × 10 = 40 marks)
+  {
+    id: 'p1_q17',
+    number: 17,
+    part: 'process_map',
+    scene: 5,
+    rowKey: 'row1',
+    speaker: 'Your PM Desk · As-Is Map',
+    title: 'Q17 — Intake: Build the Correct As-Is Row',
+    prompt:
+      'Across duplicate, refund and fraud complaints, which mapping accurately represents intake while showing where risk changes the routing?',
+    options: {
+      A: 'Classify complaint | customer message only | Complaint Analyst | waiting for final approval.',
+      B: 'Classify and identify missing details | customer reference and transaction/risk context | Complaint Analyst, flags fraud to specialist | ambiguous or incomplete inputs and intake queue.',
+      C: 'Verify transaction settlement | ledger and trace IDs | Complaint Analyst | settlement-system access.',
+      D: 'Resolve the complaint | verified evidence and policy | Senior Analyst | approval queue.',
+    },
+    correct: 'B',
+    correctFeedback:
+      'It captures the task, required evidence, role and genuine intake friction; fraud is flagged early.',
+    optionExplanations: {
+      A: 'The message alone may omit identifiers; approval waiting belongs later, not initial classification.',
+      B: 'It captures the task, required evidence, role and genuine intake friction; fraud is flagged early.',
+      C: 'This is a retrieval-stage row rather than intake.',
+      D: 'This describes a downstream policy or resolution stage.',
+    },
+    competencyLabel: 'AI-Native Project Management · As-Is Process Mapping',
+    points: 10,
+  },
+  {
+    id: 'p1_q18',
+    number: 18,
+    part: 'process_map',
+    scene: 5,
+    rowKey: 'row2',
+    speaker: 'Your PM Desk · As-Is Map',
+    title: 'Q18 — Retrieval: Map Access and Evidence Dependencies',
+    prompt:
+      'Which As-Is row correctly consolidates ledger lookup, refund tracing and fraud telemetry without flattening their different ownership requirements?',
+    options: {
+      A: 'Retrieve records | customer message and complaint category | Complaint Analyst for every case | slow typing.',
+      B: 'Retrieve and decide eligibility | SOP thresholds only | Senior Analyst | policy ambiguity.',
+      C: 'Verify relevant transaction/trace/telemetry | transaction identifiers and case-specific records | Complaint Analyst, Senior Analyst or Fraud Specialist depending on access/risk | missing references, access and system delay.',
+      D: 'Retrieve records | verified transaction ID only | Northstar Team Lead for all tickets | approval queue.',
+    },
+    correct: 'C',
+    correctFeedback:
+      'It preserves case-dependent records and permissions while making access-related wait visible.',
+    optionExplanations: {
+      A: 'The customer message is not sufficient verification and specialist access differs by case.',
+      B: 'Policy review is distinct from evidence retrieval.',
+      C: 'It preserves case-dependent records and permissions while making access-related wait visible.',
+      D: 'One ID may not suffice for trace or fraud evidence; the Team Lead is not the universal retriever.',
+    },
+    competencyLabel: 'AI-Native Project Management · As-Is Process Mapping',
+    points: 10,
+  },
+  {
+    id: 'p1_q19',
+    number: 19,
+    part: 'process_map',
+    scene: 5,
+    rowKey: 'row3',
+    speaker: 'Your PM Desk · As-Is Map',
+    title: 'Q19 — Policy Review: Map the True Control',
+    prompt:
+      'Which As-Is row best represents the documented policy review, including the risk-dependent approver?',
+    options: {
+      A: 'Interpret policy | complaint category and unverified customer account | Complaint Analyst | time spent drafting the response.',
+      B: 'Apply relevant policy | verified records and SOP | Complaint Analyst alone for routine and fraud cases | lack of automation.',
+      C: 'Apply relevant policy | verified records and SOP | Fraud Specialist for all complaint types | customer intake queue.',
+      D: 'Determine eligibility, escalation and approval | current SOP and verified findings | Analyst prepares; designated senior/specialist reviews according to risk | interpretation, exceptions and approval wait.',
+    },
+    correct: 'D',
+    correctFeedback:
+      'The row reflects evidence, policy, role and the actual queue or interpretation constraints.',
+    optionExplanations: {
+      A: 'Verification is a prerequisite, and drafting belongs downstream.',
+      B: 'The documented sign-off and fraud specialist boundary cannot be omitted.',
+      C: 'Routine duplicate and refund cases use different approval routes.',
+      D: 'The row reflects evidence, policy, role and the actual queue or interpretation constraints.',
+    },
+    competencyLabel: 'AI-Native Project Management · As-Is Process Mapping',
+    points: 10,
+  },
+  {
+    id: 'p1_q20',
+    number: 20,
+    part: 'process_map',
+    scene: 5,
+    rowKey: 'row4',
+    speaker: 'Your PM Desk · As-Is Map',
+    title: 'Q20 — Response: Map Approved Communication',
+    prompt:
+      'Which row captures the final response stage without confusing decision-making with notification?',
+    options: {
+      A: 'Communicate verified outcome or next steps | findings, references and requisite approvals | Complaint Analyst or authorized reviewer according to case | pending sign-off, incomplete findings or communication review.',
+      B: 'Communicate proposed outcome | preliminary findings | Complaint Analyst for all cases | final approval can follow sending.',
+      C: 'Determine eligibility | current policy and transaction records | Senior Analyst | approval queue.',
+      D: 'Communicate verified outcome | customer reference alone | Fraud Specialist for all cases | customer clarification at intake.',
+    },
+    correct: 'A',
+    correctFeedback:
+      'The response depends on verified findings and actual authority; it also identifies the relevant blockers.',
+    optionExplanations: {
+      A: 'The response depends on verified findings and actual authority; it also identifies the relevant blockers.',
+      B: 'A preliminary outcome cannot be treated as an approved customer commitment.',
+      C: 'This maps policy review rather than customer response.',
+      D: 'The reference alone is insufficient, and not every case requires a Fraud Specialist.',
+    },
+    competencyLabel: 'AI-Native Project Management · As-Is Process Mapping',
+    points: 10,
+  },
+];
+
+export const PHASE1_SHORT_ANSWERS: Phase1ShortAnswer[] = [
+  {
+    id: 'p1_q8',
+    number: 8,
+    scene: 4,
+    ticketId: 'NS-001',
+    speaker: 'Meera Iyer · NS-001',
+    title: 'Q8 — Identify an Actionable Bottleneck (Short Answer)',
+    prompt:
+      'Meera reports a 10-minute intake queue and unclear customer messages. Explain one plausible cause of delay and one discovery action that would test it.',
+    guidanceHint: 'Name one grounded cause of intake delay and one concrete discovery check that measures it.',
+    expectedResponse:
+      'Unclear or missing references can cause repeated clarification and queue dwell. Sample incomplete versus complete tickets, measuring wait and rework separately; accept an equivalent evidence-based hypothesis and validation method. Award 1 mark for a grounded cause and 1 for a testable action.',
+    rubricCriteria: {
+      criterionA: {
+        label: 'Grounded cause of delay',
+        keywords: ['missing', 'unclear', 'incomplete', 'ambiguous', 'reference', 'clarif', 'rework', 'dwell', 'queue', 'volume', 'info', 'detail'],
+      },
+      criterionB: {
+        label: 'Testable discovery action',
+        keywords: ['sample', 'measure', 'compare', 'track', 'audit', 'log', 'test', 'check', 'separat', 'time', 'count', 'review'],
+      },
+    },
+    competencyLabel: 'AI-Native Product Management · Bottleneck Hypothesis',
+    points: 2,
+  },
+  {
+    id: 'p1_q12',
+    number: 12,
+    scene: 4,
+    ticketId: 'NS-002',
+    speaker: 'Meera Iyer · NS-002',
+    title: 'Q12 — Separate Active Work from Dependency Delay (Short Answer)',
+    prompt:
+      'Describe how you would investigate whether the delayed-refund case is slowed by missing trace evidence, access permissions, or policy review. Specify the measurement you would collect.',
+    guidanceHint: 'Distinguish a specific dependency from active processing time and specify the timestamps or metrics to collect.',
+    expectedResponse:
+      'Compare stage entry/exit timestamps, evidence completeness and access/approval wait; distinguish analyst processing time from external or senior-review idle time and compare similar cases. Award 1 mark for a plausible dependency and 1 for a discriminating measure.',
+    rubricCriteria: {
+      criterionA: {
+        label: 'Plausible dependency isolated',
+        keywords: ['arn', 'trace', 'access', 'permission', 'acquirer', 'merchant', 'policy', 'approval', 'review', 'external', 'idle', 'wait', 'handoff'],
+      },
+      criterionB: {
+        label: 'Discriminating measurement',
+        keywords: ['timestamp', 'entry', 'exit', 'dwell', 'active', 'wait', 'compare', 'complet', 'stage', 'measure', 'duration', 'track', 'split', 'separat'],
+      },
+    },
+    competencyLabel: 'AI-Native Product Management · Queue Diagnostics',
+    points: 2,
+  },
+  {
+    id: 'p1_q16',
+    number: 16,
+    scene: 4,
+    ticketId: 'NS-003',
+    speaker: 'Meera Iyer · NS-003',
+    title: 'Q16 — Investigate the Human-Review Queue (Short Answer)',
+    prompt:
+      'A specialist queue is identified as a potential bottleneck. How would you investigate it without proposing removal of mandatory human judgment?',
+    guidanceHint: 'Propose how to measure the queue and investigate prep/triage improvements while preserving mandatory specialist approval.',
+    expectedResponse:
+      'Measure queue dwell, arrival rate, case evidence completeness and specialist capacity; check whether structured evidence packages or triage can reduce rework while retaining specialist approval. Award 1 mark for a meaningful measure and 1 for preserving the control while investigating an improvement.',
+    rubricCriteria: {
+      criterionA: {
+        label: 'Meaningful queue measurement',
+        keywords: ['dwell', 'arrival', 'capacity', 'volume', 'complet', 'rework', 'wait', 'queue', 'backlog', 'time', 'rate', 'measure'],
+      },
+      criterionB: {
+        label: 'Control preserved during investigation',
+        keywords: ['retain', 'keep', 'preserv', 'specialist', 'human', 'approval', 'mandatory', 'sign-off', 'bundle', 'package', 'triage', 'evidence', 'prep'],
+      },
+    },
+    competencyLabel: 'AI Agents & Orchestration · Oversight Operations',
+    points: 2,
+  },
+];
+
+export const PHASE1_DECISIONS: Phase1Decision[] = [
+  {
+    id: 'p1_q21',
+    number: 21,
+    title: 'Q21 — Prioritize the Elapsed-Time Constraint',
+    prompt:
+      "Meera's walkthrough shows 17 minutes of active work and 165 minutes of waiting; policy review alone includes 120 minutes waiting. Which action best tests the dominant improvement opportunity?",
+    options: {
+      A: 'Deploy an AI summarizer for complaint reading and use its time savings as the full business case.',
+      B: 'Measure approval queue arrivals, dwell and rework by case type; investigate reducing preparation and handoff delay without removing required approval.',
+      C: 'Recruit more intake analysts to shorten the visible intake queue before studying downstream demand.',
+      D: 'Automate final response drafting and assume the total turnaround falls proportionally.',
+    },
+    correct: 'B',
+    feedback:
+      'The action tests the largest elapsed-time contributor while respecting controlled decision rights.',
+    optionExplanations: {
+      A: 'Summarization targets active work but misses the observed main wait.',
+      B: 'The action tests the largest elapsed-time contributor while respecting controlled decision rights.',
+      C: 'Increasing arrivals at a constrained stage can worsen queueing.',
+      D: 'Drafting may help, but elapsed time is dominated by waits rather than drafting alone.',
+    },
+    competencyLabel: 'AI-Native Product Management · Bottleneck Prioritization',
+    points: 5,
+  },
+  {
+    id: 'p1_q22',
+    number: 22,
+    title: 'Q22 — Choose a Defensible Automation Candidate',
+    prompt:
+      'The sponsor wants an AI workflow that demonstrates value without compromising bank controls. Which candidate is the strongest first discovery hypothesis?',
+    options: {
+      A: 'Let AI approve all duplicate reversals below $250, because the amount threshold is easy to encode.',
+      B: 'Let AI issue provisional credit when 10 business days have elapsed, without requiring review.',
+      C: 'Use approved read-only retrieval to assemble transaction evidence and exception flags for analysts; validate accuracy and access first.',
+      D: 'Let AI decide unauthorized overseas cases whenever its risk score exceeds a threshold.',
+    },
+    correct: 'C',
+    feedback:
+      'Evidence assembly is repeatable, can be bounded by access controls and does not make financial decisions; validate it before building.',
+    optionExplanations: {
+      A: 'A threshold alone does not eliminate the documented senior sign-off.',
+      B: 'Elapsed days are only one condition and do not establish approval.',
+      C: 'Evidence assembly is repeatable, can be bounded by access controls and does not make financial decisions; validate it before building.',
+      D: 'Risk scoring cannot replace mandatory specialist authority.',
+    },
+    competencyLabel: 'AI Foundation · Automation Opportunity',
+    points: 5,
+  },
+  {
+    id: 'p1_q23',
+    number: 23,
+    title: 'Q23 — Define Outcome and Guardrail Metrics',
+    prompt:
+      'The PM must propose how to judge an improvement during the next phase. Which metric set best distinguishes genuine customer benefit from apparent analyst productivity?',
+    options: {
+      A: 'Number of automated steps and number of AI-generated complaint summaries.',
+      B: 'Analyst active minutes and automation adoption rate alone.',
+      C: 'Total cases processed per day and billing hours, with no quality comparison.',
+      D: 'End-to-end turnaround by complaint type, active versus wait time, rework/accuracy and adherence to required approvals, compared to baseline.',
+    },
+    correct: 'D',
+    feedback:
+      'The set captures the customer outcome, operational mechanism and guardrails; segmentation enables fair comparisons.',
+    optionExplanations: {
+      A: 'Output counts do not establish that complaints are resolved faster or correctly.',
+      B: 'Active time alone misses downstream wait; adoption is not an outcome.',
+      C: 'Raw volume and billing omit case mix, quality and control failures.',
+      D: 'The set captures the customer outcome, operational mechanism and guardrails; segmentation enables fair comparisons.',
+    },
+    competencyLabel: 'AI-Native Product Management · Outcome Metrics',
+    points: 5,
+  },
+  {
+    id: 'p1_q24',
+    number: 24,
+    title: 'Q24 — Business Discovery Report and Initiation Gate',
+    prompt:
+      'The sponsor wants to approve development immediately after the walkthrough. What should your Business Discovery Report recommend before committing scope?',
+    options: {
+      A: 'Present case-based evidence and baseline, risk-specific As-Is map, validated problem and affected owners, potential solution hypotheses, outstanding data and approval dependencies.',
+      B: 'Present the proposed AI tool architecture and a fixed staffing reduction target.',
+      C: 'Present only an average turnaround time and request immediate approval of the project budget.',
+      D: 'Present a complete rollout plan and remove cases with complex specialist approvals from the documented scope without agreement.',
+    },
+    correct: 'A',
+    feedback:
+      'Discovery should make the problem and constraints decision-ready while leaving solution choices as hypotheses until validated.',
+    optionExplanations: {
+      A: 'Discovery should make the problem and constraints decision-ready while leaving solution choices as hypotheses until validated.',
+      B: 'Architecture and workforce commitments are premature without agreed scope and feasibility.',
+      C: 'An average hides case differences and provides insufficient governance context.',
+      D: 'Removing difficult cases without agreement conceals the risk and bypasses stakeholder alignment.',
+    },
+    competencyLabel: 'AI-Native Project Management · Initiation Gate',
+    points: 5,
   },
 ];
 

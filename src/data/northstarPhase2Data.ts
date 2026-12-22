@@ -33,30 +33,49 @@ export interface Phase2Stakeholder {
   questions: Phase2StakeholderQuestion[];
 }
 
+export type Phase2Part = 'initiation' | 'stakeholder';
+
 export interface Phase2Mcq {
-  id: 'p2_mcq1' | 'p2_mcq2' | 'p2_mcq3' | 'p2_mcq4' | 'p2_mcq5';
-  scene: number;
+  id: string;
+  number: number;
+  part: Phase2Part;
+  scene: 1 | 2 | 3;
+  stakeholderGroup?: 'sponsor_delivery_finance' | 'ops_tech_compliance';
   speaker: string;
   title: string;
   prompt: string;
   options: Record<Phase2McqOptionKey, string>;
   correct: Phase2McqOptionKey;
   correctFeedback: string;
-  incorrectFeedback: string;
+  optionExplanations: Record<Phase2McqOptionKey, string>;
   competencyLabel: string;
   points: number;
 }
 
 export interface Phase2Decision {
-  id: 'p2_dec1' | 'p2_dec2' | 'p2_dec3';
-  scene: number;
+  id: string;
+  number: number;
+  scene: 4 | 5;
   title: string;
   prompt: string;
   options: Record<Phase2McqOptionKey, string>;
   correct: Phase2McqOptionKey;
   feedback: string;
-  incorrectFeedback: string;
+  optionExplanations: Record<Phase2McqOptionKey, string>;
+  competencyLabel: string;
   points: number;
+}
+
+export interface Phase2CharterBlock {
+  id: 'p2_q28' | 'p2_q29' | 'p2_q30';
+  number: number;
+  key: 'q28' | 'q29' | 'q30';
+  title: string;
+  prompt: string;
+  bulletPrompts: string[];
+  maxPoints: number;
+  exampleStrongResponse: string; // Trainer-only reference (InstructorScreen)
+  trainerRubric: { label: string; points: number }[]; // Trainer-only rubric
 }
 
 export const PHASE2_CLIENT_EMAIL = {
@@ -388,201 +407,799 @@ export const PHASE2_STAKEHOLDERS: Phase2Stakeholder[] = [
 ];
 
 export const PHASE2_MCQS: Phase2Mcq[] = [
+  // Part 1 — Initiation judgment (Q1–Q5, 5 × 5 = 25 marks)
   {
-    id: 'p2_mcq1',
+    id: 'p2_q1',
+    number: 1,
+    part: 'initiation',
     scene: 1,
     speaker: 'Ravi Menon',
-    title: 'MCQ 1 — First Action as Project Manager',
-    prompt: 'What should be your first action as the Project Manager after reading Northstar Bank’s ultimatum email?',
+    title: 'Q1 — Respond to the Renewal Ultimatum',
+    prompt:
+      'Northstar expects a credible AI transformation proposal in 30 days. Ravi asks for a commitment today; the Phase 1 investigation shows significant waiting rather than just active work. What should you commit to?',
     options: {
-      A: 'Immediately reduce the number of complaint analysts.',
-      B: 'Begin building an AI agent.',
-      C: 'Understand the business objectives, requirements and constraints.',
-      D: 'Purchase an enterprise AI subscription.',
+      A: 'A fixed automation percentage based on the observed wait time, leaving the design to the technical team.',
+      B: 'A dated initiation and feasibility plan leading to a risk-bounded proposal, with scope and targets validated before commitment.',
+      C: 'A full pilot release in 30 days, assuming existing system access is available.',
+      D: 'A cost-reduction proposal assuming all active work can be removed without affecting the approval process.',
     },
-    correct: 'C',
-    correctFeedback: 'Correct. Project initiation must precede solution development so you align on business objectives, requirements, and constraints before committing technology.',
-    incorrectFeedback: 'Cutting staff, buying tools, or building agents before initiation risks solving the wrong problem or violating compliance.',
+    correct: 'B',
+    correctFeedback:
+      'This addresses renewal urgency while avoiding a delivery promise unsupported by scope, data or controls.',
+    optionExplanations: {
+      A: 'Waiting time is not automatically automatable; the percentage is not yet a validated target.',
+      B: 'This addresses renewal urgency while avoiding a delivery promise unsupported by scope, data or controls.',
+      C: 'A transformation proposal is the stated deadline, not a confirmed release; integration access is unverified.',
+      D: 'Active work includes judgment and evidence checks; removing all of it is an unsupported assumption.',
+    },
     competencyLabel: 'AI-Native Project Management · Project Initiation',
     points: 5,
   },
   {
-    id: 'p2_mcq2',
-    scene: 2,
-    speaker: 'Ravi Menon',
-    title: 'MCQ 2 — Purpose of a Project Charter',
-    prompt: 'Why does Ravi ask you to create a Project Charter before any technical build begins?',
+    id: 'p2_q2',
+    number: 2,
+    part: 'initiation',
+    scene: 1,
+    speaker: 'Northstar Leadership',
+    title: 'Q2 — Identify the Compelling Business Problem',
+    prompt:
+      'The client asks for AI, delivery wants to retain the contract, and operations reports 165 minutes waiting versus 17 active minutes in a routine example. Which framing should go into initiation?',
     options: {
-      A: 'To lock in a specific LLM vendor and token budget on Day 1.',
-      B: 'To formally authorize the project and align stakeholders on objectives, scope, and constraints.',
-      C: 'To replace all Standard Operating Procedures with automated scripts.',
-      D: 'To skip stakeholder interviews and start coding immediately.',
+      A: 'Reduce analyst utilization by deploying automation in all activities that currently require time.',
+      B: 'Reduce complaint turnaround and operational cost while maintaining accuracy and mandatory review; verify case-level baselines before selecting the approach.',
+      C: 'Improve lead time primarily by increasing existing intake capacity.',
+      D: 'Replace manual decision-making with AI in order to make the vendor competitive.',
     },
     correct: 'B',
-    correctFeedback: 'Exactly. A Project Charter formally authorizes the initiative and aligns sponsor and delivery stakeholders on goals, boundaries, and risks.',
-    incorrectFeedback: 'Review the Project Charter concept card: initiation authorizes the project and sets boundaries, not vendor/model selection.',
-    competencyLabel: 'AI-Native Project Management · Project Charter',
-    points: 5,
-  },
-  {
-    id: 'p2_mcq3',
-    scene: 3,
-    speaker: 'Compliance & Finance',
-    title: 'MCQ 3 — Balancing Competing Stakeholder Concerns',
-    prompt: 'Northstar wants lower cost and faster turnaround, Vikram warns about T&M revenue loss, and Compliance forbids auto-approving fraud. What should initiation capture?',
-    options: {
-      A: 'Ignore Compliance so resolution times drop fastest.',
-      B: 'Promise full workforce elimination to satisfy Northstar.',
-      C: 'Only interview Finance and skip Card Operations.',
-      D: 'Capture both efficiency goals and non-negotiable governance/commercial constraints in the Charter.',
+    correctFeedback:
+      'It links evidence, business outcomes and guardrails without locking in a solution or overgeneralizing one example.',
+    optionExplanations: {
+      A: 'Utilization and time alone do not distinguish value-added work from mandatory controls.',
+      B: 'It links evidence, business outcomes and guardrails without locking in a solution or overgeneralizing one example.',
+      C: 'Capacity at intake may increase the downstream approval backlog; the dominant cause needs investigation.',
+      D: 'Manual decision-making includes protected judgment and cannot be treated as the entire problem.',
     },
-    correct: 'D',
-    correctFeedback: 'Strong PM judgment. Initiation must reconcile business outcomes with commercial, operational, and regulatory constraints.',
-    incorrectFeedback: 'Ignoring compliance, operations, or commercial reality guarantees downstream project failure.',
-    competencyLabel: 'AI-Native Product Management · Stakeholder Alignment',
-    points: 5,
-  },
-  {
-    id: 'p2_mcq4',
-    scene: 4,
-    speaker: 'Your PM Desk',
-    title: 'MCQ 4 — Problem Statement vs. Solution',
-    prompt: 'Which statement best represents a true business problem statement rather than a premature technical solution?',
-    options: {
-      A: 'Complaint handling involves high manual effort, wait times, and costs; we must improve efficiency while preserving accuracy and human oversight.',
-      B: 'We must deploy an autonomous chatbot across all banking channels by next week.',
-      C: 'We must replace all 59 Sahyadri Tech analysts with multi-agent LLMs.',
-      D: 'We need to rewrite Northstar’s core banking database in Python.',
-    },
-    correct: 'A',
-    correctFeedback: 'Correct. Option A states the operational problem and desired outcome without prematurely locking into an unvalidated technical implementation.',
-    incorrectFeedback: 'Options B, C, and D jump straight to unvalidated solutions or out-of-scope rewrites instead of stating the business problem.',
     competencyLabel: 'AI-Native Product Management · Problem Framing',
     points: 5,
   },
   {
-    id: 'p2_mcq5',
-    scene: 5,
-    speaker: 'Project Definition Workspace',
-    title: 'MCQ 5 — Scope Boundaries & Success Metrics',
-    prompt: 'Which boundary belongs strictly OUT OF SCOPE in the proposed Project Charter?',
-    options: {
-      A: 'AI-assisted response drafting for human review.',
-      B: 'Autonomous approval of suspected fraud cases and rebuilding the core banking platform.',
-      C: 'Retrieving transaction details using verified identifiers.',
-      D: 'Measuring accuracy and adherence to bank approval procedures.',
-    },
-    correct: 'B',
-    correctFeedback: 'Correct. Autonomous fraud approval violates Compliance rules, and rebuilding the core banking platform is outside Sahyadri Tech’s remit.',
-    incorrectFeedback: 'Check the Scope Classification table: fraud auto-approval and core banking rebuilds are explicitly Out of Scope.',
-    competencyLabel: 'AI Agents & Orchestration · Oversight Boundaries',
-    points: 5,
-  },
-];
-
-export const PHASE2_DECISIONS: Phase2Decision[] = [
-  {
-    id: 'p2_dec1',
+    id: 'p2_q3',
+    number: 3,
+    part: 'initiation',
     scene: 2,
-    title: 'Managerial Decision 1 — Solution Commitment',
-    prompt: 'Ravi asks if you should immediately commit to Northstar Bank that Sahyadri Tech will deliver a fully autonomous complaint-handling system. What do you decide?',
+    speaker: 'Ravi Menon',
+    title: 'Q3 — Define the Purpose of Charter Approval',
+    prompt:
+      'Ravi says the charter is approved if everyone agrees the project should explore AI. What should the PM require before moving into Phase 3?',
     options: {
-      A: 'Commit immediately to full autonomy to win the renewal faster.',
-      B: 'Refuse AI entirely and propose adding 20 more manual analysts.',
-      C: 'Investigate stakeholder requirements, constraints, and feasibility before committing to a solution.',
-      D: 'Ask Northstar to sign a blank check before defining any scope.',
+      A: 'A technical architecture approval with a chosen model, provider and production deployment plan.',
+      B: 'A charter that has cost and turnaround targets but delegates scope exclusions and compliance decisions to the implementation team.',
+      C: 'A charter with clear business justification, objectives, boundaries, stakeholders, success criteria, risks and authorization to evaluate feasibility.',
+      D: 'A signed renewal contract that already commits Northstar to the proposed delivery model.',
     },
     correct: 'C',
-    feedback: 'Sound initiation leadership. Investigating requirements, governance constraints, and feasibility prevents overpromising and protects client trust.',
-    incorrectFeedback: 'Overpromising full autonomy—or ignoring AI transformation—puts the 30-day renewal at serious risk.',
+    correctFeedback:
+      'A charter authorizes a defined initiative and establishes what feasibility must test; it does not settle all technical unknowns.',
+    optionExplanations: {
+      A: 'Architecture and model evaluation come after initiation and feasibility checks.',
+      B: 'Leaving decision boundaries until implementation undermines governance and agreement.',
+      C: 'A charter authorizes a defined initiative and establishes what feasibility must test; it does not settle all technical unknowns.',
+      D: 'Contract renewal depends on a credible proposal rather than bypassing initiation governance.',
+    },
+    competencyLabel: 'AI-Native Project Management · Project Charter',
     points: 5,
   },
   {
-    id: 'p2_dec2',
+    id: 'p2_q4',
+    number: 4,
+    part: 'initiation',
+    scene: 2,
+    speaker: 'Ravi Menon',
+    title: 'Q4 — Separate Goal from Proposed Solution',
+    prompt:
+      'An executive proposes a chatbot for all complaint categories. A technical lead suggests starting with retrieval support, while compliance insists on human approvals. How should the PM record these positions?',
+    options: {
+      A: 'Record reduced turnaround, cost and maintained quality as outcomes; retain chatbot and retrieval as hypotheses; document mandatory approvals as constraints.',
+      B: 'Set chatbot launch as the project goal and list retrieval as the fallback architecture.',
+      C: 'Select retrieval support as the final solution because it is less complex than a chatbot.',
+      D: 'Make human approval a separate future project so the transformation can focus on speed.',
+    },
+    correct: 'A',
+    correctFeedback:
+      'It separates desired outcomes, candidate solutions and non-negotiable boundaries; feasibility can compare the options.',
+    optionExplanations: {
+      A: 'It separates desired outcomes, candidate solutions and non-negotiable boundaries; feasibility can compare the options.',
+      B: 'A launch is an output, not proof that the business goal is met.',
+      C: 'Retrieval is plausible but cannot be declared feasible without evidence and access checks.',
+      D: 'Required approvals must shape the project from initiation, not be deferred.',
+    },
+    competencyLabel: 'AI-Native Product Management · Outcomes vs Solutions',
+    points: 5,
+  },
+  {
+    id: 'p2_q5',
+    number: 5,
+    part: 'initiation',
+    scene: 2,
+    speaker: 'Ravi Menon',
+    title: 'Q5 — Resolve Disagreement on Readiness',
+    prompt:
+      'The delivery team wants to proceed because the sponsor supports AI. Finance has not agreed commercial success measures, and compliance has not confirmed permitted data access. What constitutes a defensible initiation decision?',
+    options: {
+      A: 'Proceed to production design using an assumption of read access and settle finance at deployment.',
+      B: 'Delay all work until commercial renegotiation and every API detail are complete.',
+      C: 'Approve a narrowly scoped feasibility investigation only after the charter explicitly records financial and access unknowns, owners and decision gates.',
+      D: 'Assign both unknowns to technical feasibility without documenting stakeholder ownership or approval requirements.',
+    },
+    correct: 'C',
+    correctFeedback:
+      'The charter makes assumptions, ownership and conditions explicit so feasibility can proceed responsibly.',
+    optionExplanations: {
+      A: 'Unvalidated access and economics should not be assumed for production.',
+      B: 'Initiation need not solve all feasibility or commercial questions; defined unknowns can be investigated.',
+      C: 'The charter makes assumptions, ownership and conditions explicit so feasibility can proceed responsibly.',
+      D: 'Delegating unknowns without a decision owner risks later disputes and unauthorized commitments.',
+    },
+    competencyLabel: 'AI-Native Project Management · Stage Gates',
+    points: 5,
+  },
+
+  // Part 2 — Stakeholder discovery and alignment (Q6–Q15, 10 × 2 = 20 marks)
+  {
+    id: 'p2_q6',
+    number: 6,
+    part: 'stakeholder',
+    scene: 3,
+    stakeholderGroup: 'sponsor_delivery_finance',
+    speaker: 'Anjali Mehta (Sponsor)',
+    title: 'Q6 — Translate Client Needs into Success Criteria',
+    prompt:
+      'Anjali Mehta wants faster routine complaint updates, lower cost and no sacrifice in accuracy, security or compliance. Which set of outcomes should you take back for agreement?',
+    options: {
+      A: 'Improved end-to-end turnaround and cost per resolved complaint, with accuracy, compliance and response quality compared to agreed baselines.',
+      B: 'Higher number of AI-generated responses and lower headcount per shift.',
+      C: 'Reduced analyst active minutes and a higher share of cases completed by automation.',
+      D: 'Same-day resolution for every case, with exceptions documented after implementation.',
+    },
+    correct: 'A',
+    correctFeedback:
+      "The set reflects the client's outcomes and guardrails; targets are agreed after baselines are validated.",
+    optionExplanations: {
+      A: "The set reflects the client's outcomes and guardrails; targets are agreed after baselines are validated.",
+      B: 'Output volume and staffing are proxies and may not improve customer experience.',
+      C: 'Active time misses queues; automation rate alone omits quality and mandatory review.',
+      D: 'A universal same-day promise ignores differences in risk and dependencies.',
+    },
+    competencyLabel: 'AI-Native Product Management · Stakeholder Alignment',
+    points: 2,
+  },
+  {
+    id: 'p2_q7',
+    number: 7,
+    part: 'stakeholder',
+    scene: 3,
+    stakeholderGroup: 'sponsor_delivery_finance',
+    speaker: 'Anjali Mehta (Sponsor)',
+    title: 'Q7 — Determine What Renewal Pressure Changes',
+    prompt:
+      'Anjali says Northstar will consider alternative partners if Sahyadri cannot demonstrate credible AI-enabled delivery. Which evidence is the best basis for an executive renewal discussion?',
+    options: {
+      A: 'A complete tool demonstration on generic synthetic complaints, with no baseline or risk assessment.',
+      B: 'A business case grounded in observed process friction, bounded pilot hypotheses, milestones and validated or explicitly open assumptions.',
+      C: 'An aggressive reduction in billed hours and a new proposed price before finance has evaluated delivery costs.',
+      D: 'A promise that technical feasibility will be settled after the renewal is signed.',
+    },
+    correct: 'B',
+    correctFeedback:
+      'It combines business evidence, realistic sequencing and a credible evaluation plan without inventing results.',
+    optionExplanations: {
+      A: "A generic demonstration speaks to capability but not Northstar's complaint outcomes or risk.",
+      B: 'It combines business evidence, realistic sequencing and a credible evaluation plan without inventing results.',
+      C: 'Commercial commitments require analysis of cost and revenue impact; apparent savings may undermine the vendor.',
+      D: 'Postponing feasibility does not give the sponsor a credible transformation proposal.',
+    },
+    competencyLabel: 'AI-Native Project Management · Renewal Strategy',
+    points: 2,
+  },
+  {
+    id: 'p2_q8',
+    number: 8,
+    part: 'stakeholder',
+    scene: 3,
+    stakeholderGroup: 'sponsor_delivery_finance',
+    speaker: 'Ravi Menon (Delivery Head)',
+    title: 'Q8 — Handle Workforce Transition Concerns',
+    prompt:
+      'Ravi wants to protect the engagement. An analyst team worries the project will eliminate their jobs. What can the PM credibly say at initiation?',
+    options: {
+      A: 'The 59-person team will remain unchanged regardless of any validated productivity findings.',
+      B: 'The 30-day proposal requires a fixed headcount target to demonstrate commitment.',
+      C: 'No staffing decision will be promised before workload, approvals and economics are assessed; involve experienced analysts in defining review and transition needs.',
+      D: 'Only discuss workforce after selecting technology so interviews do not influence solution choices.',
+    },
+    correct: 'C',
+    correctFeedback:
+      'This acknowledges the concern and uses operational expertise while preserving the possibility of evidence-based transition.',
+    optionExplanations: {
+      A: 'A permanent staffing guarantee is also premature before evidence and stakeholder agreement.',
+      B: 'The renewal deadline requires a credible proposal, not unsupported workforce reduction.',
+      C: 'This acknowledges the concern and uses operational expertise while preserving the possibility of evidence-based transition.',
+      D: 'Ignoring affected analysts weakens requirements and risks resistance and loss of knowledge.',
+    },
+    competencyLabel: 'AI-Native Project Management · Change Management',
+    points: 2,
+  },
+  {
+    id: 'p2_q9',
+    number: 9,
+    part: 'stakeholder',
+    scene: 3,
+    stakeholderGroup: 'sponsor_delivery_finance',
+    speaker: 'Ravi Menon (Delivery Head)',
+    title: 'Q9 — Protect Delivery Credibility',
+    prompt:
+      'Ravi asks for firm model selection in the charter to show technical confidence. What is the best response?',
+    options: {
+      A: 'List a preferred model as an approved architecture while qualifying that data access remains unknown.',
+      B: 'Remove all technical requirements from the charter and let the technical lead decide them.',
+      C: 'Commit to use the cheapest model that meets the budget, then test performance.',
+      D: 'Define capabilities, accuracy and oversight requirements, record model selection as an open Phase 3 decision with a validation owner.',
+    },
+    correct: 'D',
+    correctFeedback:
+      'This provides technical direction without pretending a model or data route is already validated.',
+    optionExplanations: {
+      A: 'A preferred model is not an approved architecture until relevant constraints are tested.',
+      B: 'The charter needs high-level requirements to guide feasibility.',
+      C: 'Cost is a factor but not proof of accuracy, security or suitability.',
+      D: 'This provides technical direction without pretending a model or data route is already validated.',
+    },
+    competencyLabel: 'AI Fundamentals · Technical Sequencing',
+    points: 2,
+  },
+  {
+    id: 'p2_q10',
+    number: 10,
+    part: 'stakeholder',
+    scene: 3,
+    stakeholderGroup: 'sponsor_delivery_finance',
+    speaker: 'Vikram Shah (Finance)',
+    title: 'Q10 — Reconcile Vendor Revenue and Client Efficiency',
+    prompt:
+      'Vikram warns that pure time-and-materials billing loses revenue when billable hours fall. The client wants lower cost for the same complaint volume. What should initiation require?',
+    options: {
+      A: 'Maximize client cost savings and leave supplier margin out of the project charter.',
+      B: 'Evaluate cost per resolved complaint, service margin, implementation and governance costs, and potential hybrid or outcome-based pricing with finance and the sponsor.',
+      C: 'Guarantee current billed hours while reducing actual manual effort.',
+      D: 'Switch the vendor to a per-complaint contract immediately based on expected productivity.',
+    },
+    correct: 'B',
+    correctFeedback:
+      'This acknowledges both sides and evaluates commercial options without prematurely changing the contract.',
+    optionExplanations: {
+      A: 'The vendor needs sustainable delivery economics as well as client value.',
+      B: 'This acknowledges both sides and evaluates commercial options without prematurely changing the contract.',
+      C: 'Billing unused effort undermines value and trust; agreement on terms is needed.',
+      D: 'A model change requires a validated business case and agreement, not an initiation assumption.',
+    },
+    competencyLabel: 'AI-Native Project Management · Commercial Viability',
+    points: 2,
+  },
+  {
+    id: 'p2_q11',
+    number: 11,
+    part: 'stakeholder',
+    scene: 3,
+    stakeholderGroup: 'ops_tech_compliance',
+    speaker: 'Meera Iyer (Operations)',
+    title: 'Q11 — Use Operational Evidence Responsibly',
+    prompt:
+      'Meera reports 165 minutes waiting and 17 active minutes in a routine duplicate example. Finance wants to use a 182-minute average for every complaint category. How should you proceed?',
+    options: {
+      A: 'Use the example as the overall baseline because Meera is the senior analyst.',
+      B: 'Exclude the example until a statistically representative dataset is available, and use no baseline for initiation.',
+      C: 'Record it as case-specific evidence; validate timing distributions and risk categories during discovery/feasibility before setting targets.',
+      D: "Use 17 minutes as the turnaround baseline because waiting is outside the analyst's control.",
+    },
+    correct: 'C',
+    correctFeedback:
+      'This preserves the observed evidence while recording the validation gap and risk segmentation.',
+    optionExplanations: {
+      A: 'A single example does not establish the entire portfolio average.',
+      B: 'The example is useful qualitative and case-level evidence even if it cannot set the final baseline.',
+      C: 'This preserves the observed evidence while recording the validation gap and risk segmentation.',
+      D: 'The customer experiences waiting too; active time alone omits the main operational pain.',
+    },
+    competencyLabel: 'AI-Native Product Management · Baseline Rigor',
+    points: 2,
+  },
+  {
+    id: 'p2_q12',
+    number: 12,
+    part: 'stakeholder',
+    scene: 3,
+    stakeholderGroup: 'ops_tech_compliance',
+    speaker: 'Meera Iyer (Operations)',
+    title: 'Q12 — Translate Human Judgment into Requirements',
+    prompt:
+      'Meera says ambiguous disputes, suspected fraud and high-value refunds need human judgment. Which proposed requirement should the PM record?',
+    options: {
+      A: 'A confidence threshold after which the model can independently approve high-risk cases.',
+      B: 'Route only cases with incomplete records to a reviewer; complete records permit automation.',
+      C: 'Human review on a random sample of cases to catch any high-risk errors.',
+      D: 'Case-risk-based routing to the authorized reviewer; preparation and evidence summaries may be assisted, but financial determinations require the applicable approval.',
+    },
+    correct: 'D',
+    correctFeedback:
+      'The requirement preserves decision authority while enabling assistance with repeatable work.',
+    optionExplanations: {
+      A: 'Confidence does not confer authority to bypass a mandated review.',
+      B: 'Complete evidence aids review but does not remove the documented approval requirement.',
+      C: 'Random sampling cannot substitute for approval on each required case.',
+      D: 'The requirement preserves decision authority while enabling assistance with repeatable work.',
+    },
+    competencyLabel: 'AI Agents & Orchestration · Oversight Design',
+    points: 2,
+  },
+  {
+    id: 'p2_q13',
+    number: 13,
+    part: 'stakeholder',
+    scene: 3,
+    stakeholderGroup: 'ops_tech_compliance',
+    speaker: 'Ankit Rao (Tech Lead)',
+    title: 'Q13 — Manage Unverified Integration Assumptions',
+    prompt:
+      'Ankit says transaction retrieval depends on permissions, APIs and latency. The sponsor asks whether approved data access is confirmed. What should you say?',
+    options: {
+      A: 'No; record read access as a required assumption to validate, identify the owner and define a no-access fallback for feasibility.',
+      B: 'Yes, because current complaint analysts already have access to the bank systems.',
+      C: 'Yes, provided the project only plans read operations rather than writes.',
+      D: 'Not relevant to initiation; record data access only after selecting the model.',
+    },
+    correct: 'A',
+    correctFeedback:
+      'The project does not inherit human analyst permissions automatically; validation and contingency are needed.',
+    optionExplanations: {
+      A: 'The project does not inherit human analyst permissions automatically; validation and contingency are needed.',
+      B: 'Existing individual access does not imply authorized workflow access.',
+      C: 'Read-only intent does not itself authorize credentials, scopes or data sharing.',
+      D: 'Scope and feasibility depend on access; it is a high-level requirement now.',
+    },
+    competencyLabel: 'AI Agents & Orchestration · Access Assumptions',
+    points: 2,
+  },
+  {
+    id: 'p2_q14',
+    number: 14,
+    part: 'stakeholder',
+    scene: 3,
+    stakeholderGroup: 'ops_tech_compliance',
+    speaker: 'Sneha Joshi (Compliance & Risk)',
+    title: 'Q14 — Translate Privacy Expectations into a Boundary',
+    prompt:
+      'Sneha requires no unauthorized external PII exposure and auditable classification, policy checks and financial approvals. Which high-level requirement best captures this?',
+    options: {
+      A: "Send complaint text to a hosted AI tool after masking the customer's name, regardless of other identifiers.",
+      B: 'Permit the workflow to use any available data if the technical lead promises to delete it later.',
+      C: 'Use authorized data and role-based access; validate permitted processing environments and maintain auditable decision and approval records.',
+      D: 'Log only final responses; intermediate classifications and decisions need not be logged.',
+    },
+    correct: 'C',
+    correctFeedback:
+      'This records the required data boundary and traceability without assuming a provider is approved.',
+    optionExplanations: {
+      A: 'Removing names alone does not establish permitted processing or adequate protection.',
+      B: 'Deletion promises do not create authorization; access and processing must be controlled first.',
+      C: 'This records the required data boundary and traceability without assuming a provider is approved.',
+      D: 'Auditability covers decision steps and approvals, not only final messages.',
+    },
+    competencyLabel: 'AI Agents & Orchestration · Privacy & Audit',
+    points: 2,
+  },
+  {
+    id: 'p2_q15',
+    number: 15,
+    part: 'stakeholder',
+    scene: 3,
+    stakeholderGroup: 'ops_tech_compliance',
+    speaker: 'All Six Stakeholders',
+    title: 'Q15 — Reconcile the Six Stakeholder Priorities',
+    prompt:
+      'The sponsor wants faster outcomes, delivery wants renewal, finance wants sustainable margins, operations wants less lookup friction, technology needs approved access, and compliance requires mandatory human review. What should go into the charter?',
+    options: {
+      A: "Prioritize the sponsor's speed target, noting other stakeholder positions in an appendix.",
+      B: 'Create separate technical and commercial objectives with no single project outcome.',
+      C: 'Let the technical lead set scope based on easy integration; revisit other objectives after building.',
+      D: 'Agree shared outcome measures with each owner, preserve mandatory risk boundaries, document commercial and access dependencies and name decision owners for unresolved trade-offs.',
+    },
+    correct: 'D',
+    correctFeedback:
+      'This is stakeholder alignment: shared outcomes, explicit non-negotiables, accountable dependencies and named decision rights.',
+    optionExplanations: {
+      A: 'A speed target alone hides commercial and control issues that affect feasibility.',
+      B: 'Separate objectives without a shared outcome can result in contradictory decisions.',
+      C: 'Easy integration may not address the principal problem or comply with requirements.',
+      D: 'This is stakeholder alignment: shared outcomes, explicit non-negotiables, accountable dependencies and named decision rights.',
+    },
+    competencyLabel: 'AI-Native Project Management · Stakeholder Governance',
+    points: 2,
+  },
+];
+
+// Part 3 — Managerial decisions (Q16–Q27, 15 marks total: Q16=2, Q20=2, Q26=2, others=1)
+export const PHASE2_DECISIONS: Phase2Decision[] = [
+  {
+    id: 'p2_q16',
+    number: 16,
     scene: 4,
-    title: 'Managerial Decision 2 — Evidence-Based Framing',
-    prompt: 'Before drafting objectives, you notice some notes suggest specific tools while others highlight 165-minute approval waits. How should you frame the initiation brief?',
+    title: 'Q16 — Select an Evidence-Based Problem Statement',
+    prompt:
+      'The sponsor requests AI, but Phase 1 shows that policy verification and queues dominate a routine example. Which problem statement is ready for the charter?',
     options: {
-      A: 'Claim the root cause and exact AI architecture are already 100% validated.',
-      B: 'Frame the verified current-state bottlenecks and compliance constraints as inputs for feasibility evaluation.',
-      C: 'Discard Phase 1 operational timing data and invent faster targets.',
-      D: 'Treat every complaint category as identical in complexity and risk.',
+      A: 'Northstar needs a scalable AI chatbot so that every complaint can be resolved without analysts.',
+      B: 'Manual handling and waiting create operational cost and delay; identify efficiency opportunities while maintaining accuracy, compliance and appropriate human oversight.',
+      C: 'Human approvals take too long, so the project needs to reduce the number of mandatory sign-offs.',
+      D: "Northstar's claim processing is inefficient because its core banking system is outdated.",
     },
     correct: 'B',
-    feedback: 'Correct. Initiation frames verified current-state observations without pretending unvalidated technical solutions are proven.',
-    incorrectFeedback: 'Do not invent baselines or claim solutions are validated before technical feasibility testing.',
-    points: 5,
+    feedback:
+      'It states the current issue, desired improvement and safeguards without claiming an unproven cause.',
+    optionExplanations: {
+      A: 'A chatbot and analyst replacement are predetermined solutions, not verified problems.',
+      B: 'It states the current issue, desired improvement and safeguards without claiming an unproven cause.',
+      C: 'Delay in a sign-off queue is not evidence that the control itself should be removed.',
+      D: 'The guide does not establish an outdated core system as the root cause.',
+    },
+    competencyLabel: 'AI-Native Product Management · Problem Framing',
+    points: 2,
   },
   {
-    id: 'p2_dec3',
-    scene: 5,
-    title: 'Managerial Decision 3 — Protecting Charter Scope',
-    prompt: 'During scoping, an eager stakeholder suggests including "changing Northstar’s banking regulations" and "auto-approving fraud" to speed up metrics. How do you respond?',
+    id: 'p2_q17',
+    number: 17,
+    scene: 4,
+    title: 'Q17 — Set Objectives Before Selecting Tools',
+    prompt: 'The team proposes several goal sets. Which best reflects a responsible transformation?',
     options: {
-      A: 'Accept both into In-Scope to please the stakeholder.',
-      B: 'Keep both strictly Out-of-Scope in the Charter and preserve mandatory human approval workflows.',
-      C: 'Remove all success metrics from the Charter so nobody checks accuracy.',
-      D: 'Begin building an n8n workflow immediately instead of finishing the Charter.',
+      A: 'Reduce repetitive work and turnaround while improving operational efficiency, maintaining accuracy and preserving required judgment.',
+      B: 'Reduce manual headcount and maximize the automation rate even if complex cases need temporary workarounds.',
+      C: 'Reduce response time and improve accuracy, then decide whether to include human oversight in the pilot.',
+      D: 'Maximize number of automated responses, use complaint volume as the primary target and leave unit cost unmeasured.',
+    },
+    correct: 'A',
+    feedback:
+      'It reflects the documented five recommended goals and retains controls as part of success.',
+    optionExplanations: {
+      A: 'It reflects the documented five recommended goals and retains controls as part of success.',
+      B: 'Headcount and automation are premature means; temporary control workarounds are not necessarily permissible.',
+      C: 'Human oversight is already a constraint; it cannot be decided after the fact.',
+      D: "Volume counts omit the client's cost, accuracy and control needs.",
+    },
+    competencyLabel: 'AI-Native Product Management · Objectives',
+    points: 1,
+  },
+  {
+    id: 'p2_q18',
+    number: 18,
+    scene: 4,
+    title: 'Q18 — Handle Requests for Scope Expansion',
+    prompt:
+      'A sponsor asks to extend the proposal to loan applications because the same AI might support them. Which decision is sound?',
+    options: {
+      A: 'Include loan applications in the scope because sharing a model reduces duplication.',
+      B: 'Include a provisional loan rollout contingent on achieving complaint accuracy targets.',
+      C: 'Log the request as a future opportunity and keep the authorized initiative bounded to complaint handling unless separately assessed and approved.',
+      D: 'Expand the charter to any Northstar workflow with repetitive activity, but limit the technical pilot to complaints.',
+    },
+    correct: 'C',
+    feedback:
+      'This protects the project boundary while acknowledging a legitimate separate opportunity.',
+    optionExplanations: {
+      A: 'A common model does not establish common risk, evidence or workflow requirements.',
+      B: 'Even a contingent rollout commits scope beyond the evidence and mandate.',
+      C: 'This protects the project boundary while acknowledging a legitimate separate opportunity.',
+      D: 'A broad charter creates ambiguity and scope creep despite a narrow pilot.',
+    },
+    competencyLabel: 'AI-Native Project Management · Scope Control',
+    points: 1,
+  },
+  {
+    id: 'p2_q19',
+    number: 19,
+    scene: 4,
+    title: 'Q19 — Define the Permissible Automation Scope',
+    prompt:
+      'Which scope statement both enables meaningful AI assistance and conforms to case constraints?',
+    options: {
+      A: 'Classification, retrieval, policy checks and response sending; allow automated financial approval when below a risk threshold.',
+      B: 'Read-only retrieval and policy reference only; exclude any human approval workflow from design.',
+      C: 'Build a comprehensive banking operations platform but restrict the first release to complaints.',
+      D: 'Classification, verified transaction retrieval, policy support, AI-assisted drafts and human approval workflows; exclude core rebuilding and autonomous fraud approval.',
+    },
+    correct: 'D',
+    feedback: 'This captures all documented in-scope capabilities and essential exclusions.',
+    optionExplanations: {
+      A: 'The fictional policy requires applicable approvals; a threshold alone is not authorization.',
+      B: 'Human approval workflows are explicitly part of the proposed design.',
+      C: 'A bank-wide platform exceeds the mandate and introduces scope creep.',
+      D: 'This captures all documented in-scope capabilities and essential exclusions.',
+    },
+    competencyLabel: 'AI Agents & Orchestration · Scope Boundaries',
+    points: 1,
+  },
+  {
+    id: 'p2_q20',
+    number: 20,
+    scene: 4,
+    title: 'Q20 — Protect the Approval Boundary Under Pressure',
+    prompt:
+      'A stakeholder suggests skipping specialist fraud approval so the pilot can hit faster resolution targets. What should the PM do?',
+    options: {
+      A: "Keep mandatory approval explicitly out of automation's decision authority; investigate routing, evidence preparation and queue improvements instead.",
+      B: 'Pilot automatic approval on a limited sample, then compare errors to human decisions.',
+      C: 'Accept autonomous review whenever the model score exceeds the agreed accuracy threshold.',
+      D: 'Track unauthorized automatic decisions as exceptions and reverse any mistakes after the pilot.',
+    },
+    correct: 'A',
+    feedback: 'It addresses the underlying wait without compromising the mandated control.',
+    optionExplanations: {
+      A: "Keep mandatory approval explicitly out of automation's decision authority; investigate routing, evidence preparation and queue improvements instead.",
+      B: 'A small sample does not waive the required specialist approval.',
+      C: 'Model accuracy is not authorization, even if high.',
+      D: 'Reversal after the fact cannot justify unauthorized financial determinations.',
+    },
+    competencyLabel: 'AI Agents & Orchestration · Approval Boundaries',
+    points: 2,
+  },
+  {
+    id: 'p2_q21',
+    number: 21,
+    scene: 4,
+    title: 'Q21 — Choose Measurable Turnaround Objectives',
+    prompt:
+      'Northstar asks the PM to write a target of 60% faster complaints. Only one detailed timing example is currently available. How should the objective be recorded?',
+    options: {
+      A: 'Adopt 60% as the committed minimum and ask technology to meet it.',
+      B: 'Set a provisional improvement objective, document the need for baseline data by complaint type and agree a final target with the sponsor after validation.',
+      C: 'Convert 165 minutes waiting into a uniform target by assuming the full queue can disappear.',
+      D: 'Avoid measuring turnaround until deployment because baseline collection could delay renewal.',
     },
     correct: 'B',
-    feedback: 'Excellent scope governance. Keeping regulatory changes and autonomous fraud approval Out-of-Scope protects compliance and project viability.',
-    incorrectFeedback: 'Accepting out-of-scope regulatory/fraud items or skipping the Charter breaks project governance.',
-    points: 5,
+    feedback:
+      'This creates a measurable objective while distinguishing a hypothesis from an approved target.',
+    optionExplanations: {
+      A: 'A fixed commitment lacks a representative baseline and feasibility evidence.',
+      B: 'This creates a measurable objective while distinguishing a hypothesis from an approved target.',
+      C: 'Wait includes controlled approvals and dependencies, not wholly removable time.',
+      D: 'A baseline is necessary to prove impact and distinguish case mix.',
+    },
+    competencyLabel: 'AI-Native Product Management · Target Setting',
+    points: 1,
+  },
+  {
+    id: 'p2_q22',
+    number: 22,
+    scene: 5,
+    title: 'Q22 — Find the Right Cost Outcome',
+    prompt:
+      'Automation reduces billed analyst hours in a small trial, but tooling and oversight expenses increase. Which outcome should the charter require feasibility to measure?',
+    options: {
+      A: 'Gross billable hours per analyst and automation percentage.',
+      B: 'The hourly difference between billing rate and analyst wage.',
+      C: 'Operational cost per resolved complaint including relevant incremental costs, alongside service margin and quality.',
+      D: 'Only technology subscription expense, because labor costs are already contractual.',
+    },
+    correct: 'C',
+    feedback:
+      'This captures the customer-facing cost outcome and vendor sustainability while preserving quality.',
+    optionExplanations: {
+      A: 'These activity measures do not establish total unit economics.',
+      B: 'The hourly spread misses volume changes, implementation and governance costs.',
+      C: 'This captures the customer-facing cost outcome and vendor sustainability while preserving quality.',
+      D: 'Subscriptions are just one element of delivery cost.',
+    },
+    competencyLabel: 'AI-Native Project Management · Unit Economics',
+    points: 1,
+  },
+  {
+    id: 'p2_q23',
+    number: 23,
+    scene: 5,
+    title: 'Q23 — Evaluate the Human Intervention Rate',
+    prompt:
+      'A proposed success metric is a 50% drop in human review across every complaint type. Which revision makes it appropriate?',
+    options: {
+      A: 'Use average review time rather than intervention rate and omit risk segmentation.',
+      B: 'Retain the 50% target but exclude cases where the AI predicts low confidence.',
+      C: 'Measure review rate by complaint risk and reason; reduce avoidable review/rework only where policy permits, and track mandatory review adherence.',
+      D: 'Remove human review completely as a metric so the team can focus on throughput.',
+    },
+    correct: 'C',
+    feedback: 'It distinguishes avoidable workload from controls that must continue.',
+    optionExplanations: {
+      A: 'Review time may help but does not reveal inappropriate removal of safeguards.',
+      B: 'Confidence is not a substitute for policy-based classification and approvals.',
+      C: 'It distinguishes avoidable workload from controls that must continue.',
+      D: 'Without review and compliance measures, throughput gains can conceal governance failure.',
+    },
+    competencyLabel: 'AI Agents & Orchestration · Oversight Metrics',
+    points: 1,
+  },
+  {
+    id: 'p2_q24',
+    number: 24,
+    scene: 5,
+    title: 'Q24 — Design the Complete Success Scorecard',
+    prompt:
+      'The client wants to know whether an AI-enabled pilot genuinely improves complaint operations. Which scorecard is most decision-useful?',
+    options: {
+      A: 'Active analyst minutes, number of AI executions and model usage cost.',
+      B: 'End-to-end turnaround, cost per resolved complaint, accuracy, risk-segmented human intervention, compliance adherence and customer response quality compared with baseline.',
+      C: 'Total volume and average response time; review failures as separate incidents after the pilot.',
+      D: 'Gross vendor revenue and number of analysts allocated, measured monthly.',
+    },
+    correct: 'B',
+    feedback:
+      'It balances customer, operational, commercial and governance outcomes and supports a valid comparison.',
+    optionExplanations: {
+      A: 'These component inputs miss actual complaint outcomes and approval compliance.',
+      B: 'It balances customer, operational, commercial and governance outcomes and supports a valid comparison.',
+      C: 'Average speed can mask risk classes and omit accuracy; approvals must be measured together with outcomes.',
+      D: 'Supplier economics matter but cannot establish customer value or safety.',
+    },
+    competencyLabel: 'AI-Native Product Management · Success Scorecard',
+    points: 1,
+  },
+  {
+    id: 'p2_q25',
+    number: 25,
+    scene: 5,
+    title: 'Q25 — Identify the Most Actionable Risk Treatment',
+    prompt:
+      'The renewal deadline is tight, integration permissions are unknown and the business case depends on access to bank records. What should the PM put in the risk and assumption register?',
+    options: {
+      A: 'Record the deadline as a risk and assume access will be available based on analyst permissions.',
+      B: 'Defer risk analysis until the architecture is selected so the risk list is more concrete.',
+      C: 'Treat synthetic-data performance as proof real system access and compliance requirements will be satisfied.',
+      D: 'Name the access owner and validation milestone; document read-only and privacy constraints, an approved-data fallback, and the effect on the renewal proposal if access is unavailable.',
+    },
+    correct: 'D',
+    feedback:
+      'This converts uncertainty into an owned action, mitigation and explicit decision consequence.',
+    optionExplanations: {
+      A: 'Analyst access is not automatically reusable; the critical dependency needs active ownership.',
+      B: 'Unresolved access affects scope and feasibility and must be visible at initiation.',
+      C: 'Synthetic tests can demonstrate behavior, not authorization or production integration.',
+      D: 'This converts uncertainty into an owned action, mitigation and explicit decision consequence.',
+    },
+    competencyLabel: 'AI-Native Project Management · Risk Register',
+    points: 1,
+  },
+  {
+    id: 'p2_q26',
+    number: 26,
+    scene: 5,
+    title: 'Q26 — Set a Defensible Milestone Plan',
+    prompt:
+      'Ravi wants a 30-day plan for contract renewal. Which sequence aligns with the documented initiation and feasibility gates?',
+    options: {
+      A: 'Week 1: approved charter; Week 2: technical feasibility and model evaluation; Weeks 3–4: bounded pilot scope proposal with validated assumptions and commercial/governance implications.',
+      B: 'Week 1: choose model; Week 2: build production agent; Week 3: approve charter; Week 4: collect business metrics.',
+      C: 'Week 1: agree deployment scope; Weeks 2–3: roll out all complaint categories; Week 4: confirm data permissions.',
+      D: 'Week 1: sign outcome pricing; Week 2: choose staffing reductions; Weeks 3–4: evaluate whether AI works.',
+    },
+    correct: 'A',
+    feedback:
+      'This prioritizes authorization and feasibility, and treats the renewal deadline as a proposal milestone, not guaranteed production delivery.',
+    optionExplanations: {
+      A: 'This prioritizes authorization and feasibility, and treats the renewal deadline as a proposal milestone, not guaranteed production delivery.',
+      B: 'Building before authorization reverses the initiation sequence.',
+      C: 'Rolling out before data permissions and risk checks is not justified.',
+      D: 'Commercial and workforce commitments require validated operational and technical evidence.',
+    },
+    competencyLabel: 'AI-Native Project Management · Milestone Sequencing',
+    points: 2,
+  },
+  {
+    id: 'p2_q27',
+    number: 27,
+    scene: 5,
+    title: 'Q27 — Decide Whether to Approve the Charter',
+    prompt:
+      'A draft specifies goals, in-scope assistance and success metrics. It lacks an explicit fraud-approval boundary, data-access assumption and named sponsor/PM. What should Ravi decide?',
+    options: {
+      A: 'Approve because the missing items can be captured after technical feasibility.',
+      B: "Approve the whole charter if its text meets the current simulation's minimum character counts.",
+      C: 'Return it for targeted revision to name authorization, enforce human approval and document access constraints before approving feasibility.',
+      D: 'Reject the transformation entirely because technical feasibility has not been proven in initiation.',
+    },
+    correct: 'C',
+    feedback:
+      'It resolves material gaps and allows the charter to authorize a bounded next phase.',
+    optionExplanations: {
+      A: 'The missing items establish essential control and accountability at initiation.',
+      B: 'Text length cannot establish substantive content or authorization readiness.',
+      C: 'It resolves material gaps and allows the charter to authorize a bounded next phase.',
+      D: 'Feasibility is the next phase; its absence is not by itself a reason to abandon a properly scoped initiative.',
+    },
+    competencyLabel: 'AI-Native Project Management · Charter Gate',
+    points: 1,
   },
 ];
 
-export const PHASE2_GOAL_OPTIONS = [
-  { id: 'g1', text: 'Reduce complaint-processing time.', recommended: true },
-  { id: 'g2', text: 'Reduce repetitive manual activities.', recommended: true },
-  { id: 'g3', text: 'Improve operational efficiency.', recommended: true },
-  { id: 'g4', text: 'Maintain complaint-handling accuracy.', recommended: true },
-  { id: 'g5', text: 'Preserve necessary human judgment.', recommended: true },
-  { id: 'g_trap1', text: 'Eliminate all 59 human analysts within 30 days.', recommended: false },
-  { id: 'g_trap2', text: 'Bypass compliance approvals to maximize automation rate.', recommended: false },
-];
-
-export interface ScopeExerciseItem {
-  id: string;
-  label: string;
-  expected: 'in_scope' | 'out_of_scope';
-}
-
-export const PHASE2_SCOPE_ITEMS: ScopeExerciseItem[] = [
-  { id: 'sc1', label: 'Complaint classification', expected: 'in_scope' },
-  { id: 'sc2', label: 'Transaction information retrieval', expected: 'in_scope' },
-  { id: 'sc3', label: 'Policy retrieval and recommendations', expected: 'in_scope' },
-  { id: 'sc4', label: 'AI-assisted response drafting', expected: 'in_scope' },
-  { id: 'sc5', label: 'Human approval workflows', expected: 'in_scope' },
-  { id: 'sc6', label: 'Replacing the entire bank workforce', expected: 'out_of_scope' },
-  { id: 'sc7', label: 'Rebuilding the bank’s core banking platform', expected: 'out_of_scope' },
-  { id: 'sc8', label: 'Autonomous approval of suspected fraud cases', expected: 'out_of_scope' },
-  { id: 'sc9', label: 'Changing banking regulations', expected: 'out_of_scope' },
-  { id: 'sc10', label: 'Unrelated banking operations', expected: 'out_of_scope' },
-];
-
-export const PHASE2_SUCCESS_METRICS = [
-  { id: 'm1', metric: 'Processing time', measurement: 'Time required to handle a complaint' },
-  { id: 'm2', metric: 'Cost per complaint', measurement: 'Operational cost per resolved complaint' },
-  { id: 'm3', metric: 'Accuracy', measurement: 'Percentage of correctly processed complaints' },
-  { id: 'm4', metric: 'Human intervention', measurement: 'Percentage of cases requiring human review' },
-  { id: 'm5', metric: 'Compliance', measurement: 'Adherence to bank policies and approval procedures' },
-  { id: 'm6', metric: 'Customer experience', measurement: 'Customer satisfaction and response quality' },
-];
-
-export const PHASE2_CHARTER_REQUIREMENT_PRESETS = [
-  'Classify incoming card complaints accurately while preserving audit logs.',
-  'Retrieve verified transaction records via role-based read-only access.',
-  'Surface applicable Northstar Bank SOPs and escalation thresholds.',
-  'Generate AI-assisted response drafts for human review.',
-  'Enforce mandatory human approval for suspected fraud and financial determinations.',
-];
-
-export const PHASE2_CHARTER_RISK_PRESETS = [
-  'AI misclassification or hallucination on ambiguous disputes.',
-  'Sensitive customer PII exposure if access permissions are misconfigured.',
-  'Revenue compression under existing Time & Materials ($28/hr) billing.',
-  'Analyst resistance or morale drop if workforce transition is unclear.',
-  'Tight 30-day timeline before Northstar Bank contract renewal.',
+// Part 4 — Project Charter (Q28–Q30, 3 structured responses = 40 marks)
+export const PHASE2_CHARTER_BLOCKS: Phase2CharterBlock[] = [
+  {
+    id: 'p2_q28',
+    number: 28,
+    key: 'q28',
+    title: 'Q28 — Project Mandate and Objectives',
+    prompt:
+      'Draft the first block of the charter in four concise bullets: project name; business justification; evidence-based problem statement; and objectives. Link the renewal deadline to the business need; do not prescribe an unvalidated tool.',
+    bulletPrompts: [
+      'Project name (client & initiative)',
+      'Business justification (outcomes, 30-day renewal, commercial context — do not guarantee renewal)',
+      'Evidence-based problem statement (Phase 1 example distinct from solution)',
+      'Objectives (efficiency, accuracy, compliance, human judgment)',
+    ],
+    maxPoints: 14,
+    exampleStrongResponse:
+      'Project: Northstar Bank — AI-Native Complaint Operations Transformation. Justification: Northstar requires lower cost and faster resolution before its 30-day renewal; Sahyadri needs a viable transformation proposal to protect the fictional $4.96M engagement. Problem: manual effort, evidence lookup and waiting create delay/cost; a routine Phase 1 example shows 165 minutes wait and 17 active, not a portfolio-wide average. Objectives: reduce turnaround and repetitive work, improve operational efficiency, maintain accuracy/compliance and preserve necessary human judgment.',
+    trainerRubric: [
+      { label: 'Clearly named client and initiative', points: 2 },
+      { label: 'Justification connects outcomes, renewal & commercial context without guaranteeing renewal', points: 4 },
+      { label: 'Problem identifies evidence and distinguishes current issue from solution', points: 4 },
+      { label: 'Objectives balance efficiency, accuracy, compliance and human judgment', points: 4 },
+    ],
+  },
+  {
+    id: 'p2_q29',
+    number: 29,
+    key: 'q29',
+    title: 'Q29 — Scope, Measures and Requirements',
+    prompt:
+      'Draft four bullets: in-scope capabilities; explicit exclusions; measurable outcomes and guardrails; and high-level requirements. Include authorization boundaries and how the outcome will be measured without inventing baseline targets.',
+    bulletPrompts: [
+      'In-scope capabilities (bounded assistance & workflows)',
+      'Explicit exclusions (core rebuild, autonomous fraud approval, regulatory changes, workforce replacement)',
+      'Measurable outcomes & guardrails (with baseline validation noted)',
+      'High-level requirements (authorized read-only access, privacy, audit logs, human approval gates)',
+    ],
+    maxPoints: 14,
+    exampleStrongResponse:
+      'In scope: complaint classification, verified read-only retrieval, SOP support, AI-assisted response drafts and human approval workflows. Out of scope: workforce replacement, core banking rebuild, autonomous fraud decisions, changing regulations and unrelated operations. Metrics: turnaround by case type, cost per resolved complaint, accuracy, human intervention by risk, compliance and response quality with agreed baselines. Requirements: authorized role-based read access, data protection, auditable classification/policy/approval records and mandatory human gates for fraud and financial decisions.',
+    trainerRubric: [
+      { label: 'Explicit, bounded in-scope capabilities', points: 3 },
+      { label: 'Explicit exclusions preserve core banking remit and fraud/regulatory control', points: 3 },
+      { label: 'Outcome and guardrail metrics are measurable; targets require validation/agreement', points: 4 },
+      { label: 'Requirements specify authorized access, privacy, audit and review gates', points: 4 },
+    ],
+  },
+  {
+    id: 'p2_q30',
+    number: 30,
+    key: 'q30',
+    title: 'Q30 — Stakeholders, Risks and Approval Plan',
+    prompt:
+      'Draft five concise bullets: key stakeholders and their decision interests; high-level risks; assumptions and constraints; renewal milestones; sponsor and PM authorization. Identify owners/validation actions for major open dependencies.',
+    bulletPrompts: [
+      'Key stakeholders & decision interests (Anjali, Ravi, Vikram, Meera, Ankit, Sneha)',
+      'High-level risks & mitigation/next action',
+      'Assumptions (to validate) vs. fixed constraints',
+      '30-day renewal proposal milestones (Week 1–4)',
+      'Sponsor & PM authorization plus named owners for open dependencies',
+    ],
+    maxPoints: 12,
+    exampleStrongResponse:
+      'Stakeholders: Anjali (client outcomes), Ravi (delivery/renewal), Vikram (economics), Meera (operations), Ankit (access and integration), Sneha (compliance/risk). Risks: renewal pressure, T&M revenue compression, PII/misclassification and workforce resistance. Constraints: initiation only, approved data access to validate, no core rebuild or autonomous fraud approval, fixed SOPs and regulations. Timeline: Week 1 charter approval; Week 2 feasibility/model evaluation; Weeks 3–4 bounded pilot proposal. Sponsor: Northstar leadership with Ravi representing Sahyadri delivery; PM: learner. Assign finance validation to Vikram, access and feasibility to Ankit with bank permissions, governance to Sneha, and operational baselines to Meera.',
+    trainerRubric: [
+      { label: 'All six stakeholder interests and role/decision ownership are clear', points: 3 },
+      { label: 'Material risks identified with a credible mitigation or next action', points: 3 },
+      { label: 'Assumptions and fixed constraints are distinguished', points: 2 },
+      { label: 'Milestones align to the 30-day proposal, not a guaranteed deployment', points: 2 },
+      { label: 'Sponsor/delivery authorization and PM accountability are explicit', points: 2 },
+    ],
+  },
 ];
 
 export const PHASE2_CERTIFICATIONS = [
@@ -615,26 +1232,27 @@ export const PHASE2_CERTIFICATIONS = [
 export const SAMPLE_APPROVED_CHARTER = {
   projectName: 'Northstar Bank — AI-Native Complaint Operations Transformation',
   businessJustification:
-    'Northstar Bank requires lower operational costs and faster complaint turnaround before the 30-day contract renewal, while Sahyadri Tech must modernize its 59-person T&M delivery model to retain the $4.96M engagement.',
+    'Northstar requires lower cost and faster resolution before its 30-day renewal; Sahyadri needs a viable transformation proposal to protect the fictional $4.96M engagement.',
   problemStatement:
-    "Northstar Bank's existing complaint-handling process involves significant manual effort, waiting time and operational costs. The project must identify opportunities to improve efficiency while maintaining accuracy, compliance and appropriate human oversight.",
+    'Manual effort, evidence lookup and waiting create delay/cost; a routine Phase 1 example shows 165 minutes wait and 17 active, not a portfolio-wide average.',
   objectives:
-    'Reduce complaint-processing time and repetitive manual lookups, improve operational efficiency, maintain accuracy, and preserve mandatory human judgment on exceptions and fraud.',
+    'Reduce turnaround and repetitive work, improve operational efficiency, maintain accuracy/compliance and preserve necessary human judgment.',
   inScope:
-    'Complaint classification, transaction information retrieval, policy retrieval & recommendations, AI-assisted response drafting, and human approval workflows (proposed scope).',
+    'Complaint classification, verified read-only retrieval, SOP support, AI-assisted response drafts and human approval workflows.',
   outOfScope:
-    'Replacing the entire bank workforce, rebuilding the core banking platform, autonomous approval of suspected fraud cases, changing banking regulations, and unrelated banking operations.',
+    'Workforce replacement, core banking rebuild, autonomous fraud decisions, changing regulations and unrelated operations.',
   successMetrics:
-    'Processing time, cost per complaint, accuracy (%), human intervention rate (%), compliance adherence, and customer experience quality.',
+    'Turnaround by case type, cost per resolved complaint, accuracy, human intervention by risk, compliance and response quality with agreed baselines.',
   keyStakeholders:
-    'Northstar Bank Representative (Sponsor), Ravi Menon (Delivery Head), Vikram Shah (Finance), Meera Iyer (Complaint Ops), Ankit Rao (Tech Lead), Sneha Joshi (Compliance & Risk).',
+    'Anjali (client outcomes), Ravi (delivery/renewal), Vikram (economics), Meera (operations), Ankit (access and integration), Sneha (compliance/risk).',
   highLevelRequirements:
-    'RBAC read-only transaction retrieval, SOP lookup support, AI-assisted draft generation, full audit logging, and mandatory human approval gates for fraud/financial decisions.',
+    'Authorized role-based read access, data protection, auditable classification/policy/approval records and mandatory human gates for fraud and financial decisions.',
   highLevelRisks:
-    '30-day renewal deadline pressure, T&M revenue reduction as hours drop, PII/compliance exposure, and analyst transition concerns.',
+    'Renewal pressure, T&M revenue compression, PII/misclassification and workforce resistance.',
   assumptionsConstraints:
-    'Phase 2 covers initiation only; core banking systems will not be rebuilt; banking regulations and SOP-FRD-901 remain fixed constraints.',
+    'Initiation only, approved data access to validate, no core rebuild or autonomous fraud approval, fixed SOPs and regulations.',
   timelineMilestones:
-    'Week 1: Phase 2 Initiation & Charter Approval; Week 2: Technical Feasibility & Model Evaluation (Phase 3); Week 3–4: Pilot Scope Proposal for Renewal.',
-  sponsorAndPm: 'Sponsor: Northstar Bank Leadership & Ravi Menon (Delivery Head) · PM: PM Learner (Sahyadri Tech)',
+    'Week 1 charter approval; Week 2 feasibility/model evaluation; Weeks 3–4 bounded pilot proposal.',
+  sponsorAndPm:
+    'Sponsor: Northstar leadership with Ravi representing Sahyadri delivery; PM: learner. Owners: Vikram (finance), Ankit (access/feasibility), Sneha (governance), Meera (baselines).',
 };
