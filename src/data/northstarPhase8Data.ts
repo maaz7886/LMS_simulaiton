@@ -156,7 +156,7 @@ export const PHASE8_DEFENSE_QUESTIONS = [
 export const PHASE8_CERTIFICATION_AREAS = [
   {
     id: 'ai_fundamentals',
-    name: 'AI Fundamentals',
+    name: 'AI Foundation',
     skills: ['LLMs', 'Tokens & Context', 'Prompt Engineering', 'Context Engineering', 'Harness Engineering', 'Model Selection', 'AI Economics'],
   },
   {

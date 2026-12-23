@@ -23,6 +23,12 @@ import {
   NORTHSTAR_NODES,
   NORTHSTAR_PHASE_META,
 } from '../dialogue/northstarMissions';
+import {
+  NORTHSTAR_GATES,
+  NORTHSTAR_KPI_START,
+  countNonEmptyLines,
+  countWords,
+} from '../config/northstarConfig';
 import { useNorthstarPhase1Store } from './useNorthstarPhase1Store';
 import { useNorthstarPhase2Store } from './useNorthstarPhase2Store';
 import { useNorthstarPhase3Store } from './useNorthstarPhase3Store';
@@ -245,14 +251,14 @@ function getInitialForProject(project: ProjectId) {
     currentMission: isNorthstar
       ? 'Meet Ravi Menon in the Delivery Head Cabin (Phase 1).'
       : 'Meet Tanay in the CEO cabin (Phase 1).',
-    budget: isNorthstar ? 150000 : 500000,
-    daysRemaining: 30,
-    trust: isNorthstar ? 60 : 70,
-    morale: isNorthstar ? 65 : 75,
-    researchTime: isNorthstar ? 72 : 40,
-    targetResearchTime: isNorthstar ? 4 : 10,
-    costPerComplaint: isNorthstar ? 12 : 0,
-    deliveryMargin: isNorthstar ? 22 : 0,
+    budget: isNorthstar ? NORTHSTAR_KPI_START.budget : 500000,
+    daysRemaining: isNorthstar ? NORTHSTAR_KPI_START.daysRemaining : 30,
+    trust: isNorthstar ? NORTHSTAR_KPI_START.trust : 70,
+    morale: isNorthstar ? NORTHSTAR_KPI_START.morale : 75,
+    researchTime: isNorthstar ? NORTHSTAR_KPI_START.resolutionTimeHours : 40,
+    targetResearchTime: isNorthstar ? NORTHSTAR_KPI_START.targetResolutionTimeHours : 10,
+    costPerComplaint: isNorthstar ? NORTHSTAR_KPI_START.pricePerComplaint : 0,
+    deliveryMargin: isNorthstar ? NORTHSTAR_KPI_START.deliveryMargin : 0,
     progress: 0,
     playerPos: PM_DESK_SEAT,
     playerPath: [] as [number, number, number][],
@@ -814,14 +820,14 @@ export const useSimulationStore = create<SimulationState>()(
           0,
           Math.min(100, s.morale + (fx.moraleDelta ?? 0))
         );
-        const minTime = s.activeProject === 'northstar' ? 3 : 5;
+        const minTime = s.activeProject === 'northstar' ? NORTHSTAR_GATES.minResolutionTimeHours : 5;
         const nextResearchTime = Math.max(
           minTime,
           s.researchTime + (fx.researchTimeDelta ?? 0)
         );
         const nextCostPerComplaint =
           fx.priceDelta !== undefined
-            ? Math.max(2, s.costPerComplaint + fx.priceDelta)
+            ? Math.max(NORTHSTAR_GATES.minPricePerComplaintUsd, s.costPerComplaint + fx.priceDelta)
             : s.costPerComplaint;
         const nextDeliveryMargin = Math.max(
           0,
@@ -869,11 +875,11 @@ export const useSimulationStore = create<SimulationState>()(
         if (choice.completesSimulation) {
           const passesGate =
             s.activeProject === 'northstar'
-              ? nextPrivacyBreaches === 0 &&
-                nextTrust >= 45 &&
-                nextMorale >= 45 &&
-                nextBudget > 0 &&
-                nextDays > 0 &&
+              ? nextPrivacyBreaches === NORTHSTAR_GATES.maxWrongFraudDecisions &&
+                nextTrust >= NORTHSTAR_GATES.minTrustPct &&
+                nextMorale >= NORTHSTAR_GATES.minMoralePct &&
+                nextBudget > NORTHSTAR_GATES.minBudgetUsd &&
+                nextDays > NORTHSTAR_GATES.minDaysRemaining &&
                 nextFailures.length === 0
               : nextTrust >= 45 &&
                 nextBudget > 0 &&
@@ -1082,12 +1088,19 @@ export const useSimulationStore = create<SimulationState>()(
 
       submitBoardroomDefense: (renewalChoice, defenseText) => {
         const s = get();
+        const trimmedDefense = defenseText.trim();
+        if (countWords(trimmedDefense) < NORTHSTAR_GATES.minBoardroomDefenseWords) {
+          set({
+            lastConsequence: `Written defense requires at least ${NORTHSTAR_GATES.minBoardroomDefenseWords} words before submitting.`,
+          });
+          return;
+        }
         const passesGate =
-          s.privacyBreaches === 0 &&
-          s.trust >= 45 &&
-          s.morale >= 45 &&
-          s.budget > 0 &&
-          s.daysRemaining > 0 &&
+          s.privacyBreaches === NORTHSTAR_GATES.maxWrongFraudDecisions &&
+          s.trust >= NORTHSTAR_GATES.minTrustPct &&
+          s.morale >= NORTHSTAR_GATES.minMoralePct &&
+          s.budget > NORTHSTAR_GATES.minBudgetUsd &&
+          s.daysRemaining > NORTHSTAR_GATES.minDaysRemaining &&
           s.activeFailures.length === 0;
 
         const decisionEntry: DecisionLogEntry = {
@@ -1097,12 +1110,12 @@ export const useSimulationStore = create<SimulationState>()(
           missionId: 'boardroom_defense',
           type: 'decision',
           choiceLabel: `Renewal Pitch: ${renewalChoice}`,
-          impactSummary: defenseText.trim(),
+          impactSummary: trimmedDefense,
           timestamp: '04:00 PM',
         };
 
         set({
-          boardroomDefense: defenseText.trim(),
+          boardroomDefense: trimmedDefense,
           activeDialogueNodeId: null,
           simulationCompleted: passesGate,
           pilotHalted: !passesGate,
@@ -1116,7 +1129,7 @@ export const useSimulationStore = create<SimulationState>()(
             {
               id: `j-${Date.now()}`,
               title: `Boardroom Pitch: ${renewalChoice}`,
-              detail: defenseText.trim(),
+              detail: trimmedDefense,
               timestamp: '04:00 PM',
             },
             ...s.journal,
@@ -1126,10 +1139,17 @@ export const useSimulationStore = create<SimulationState>()(
       },
 
       savePostMortemAndReplay: (notes) => {
+        const trimmed = notes.trim();
+        if (countNonEmptyLines(trimmed) < NORTHSTAR_GATES.minPostMortemLines) {
+          set({
+            lastConsequence: `Please complete all ${NORTHSTAR_GATES.minPostMortemLines} non-empty post-mortem lines before replaying.`,
+          });
+          return;
+        }
         const cp = get().checkpointState;
-        set({ postMortemNotes: notes, runMode: 'practice' });
+        set({ postMortemNotes: trimmed, runMode: 'practice' });
         get().replayFromLastGate();
-        remoteHooks.onPostMortemAndReplay?.(notes, cp);
+        remoteHooks.onPostMortemAndReplay?.(trimmed, cp);
       },
 
       replayFromLastGate: () => {

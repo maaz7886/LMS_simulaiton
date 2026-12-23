@@ -323,9 +323,9 @@ export function computeNorthstarFinalAssessment(learnerId = '') {
       ? 'Proficient'
       : 'Improvement Required';
 
-  // Evidence-backed competency breakdown (never awarded simply for visiting a scene)
-  const aiFundamentals = Math.round(
-    ((Object.keys(p3.mcqAnswers).length > 0 ? 25 : 0) +
+  // Evidence-backed competency breakdown (never awarded simply for visiting or answering incorrectly)
+  const aiFoundation = Math.round(
+    ((Object.values(p3.mcqAnswers).some((a) => Boolean(a?.isCorrectLatest)) ? 25 : 0) +
       (p5.selectedClassificationModel ? 25 : 0) +
       (p7.econInputs.capacityVsCashNote.trim().length >= 15 ? 25 : 0) +
       (p5.instructorReviewed ? 25 : 0))
@@ -350,7 +350,7 @@ export function computeNorthstarFinalAssessment(learnerId = '') {
   );
 
   const certification_competencies = {
-    'AI Fundamentals': aiFundamentals,
+    'AI Foundation': aiFoundation,
     'AI Agents & Orchestration': aiAgents,
     'AI-Native Project Management': aiProjectMgmt,
     'AI-Native Product Management': aiProductMgmt,

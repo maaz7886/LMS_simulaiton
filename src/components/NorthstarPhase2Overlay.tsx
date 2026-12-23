@@ -192,8 +192,31 @@ export const NorthstarPhase2Overlay: React.FC = () => {
   const [notesTab, setNotesTab] = useState<'p2_notes' | 'p1_ref'>('p2_notes');
   const [previewCharter, setPreviewCharter] = useState(false);
   const [, setCohortTick] = useState(0);
+  const [pillTopOffset, setPillTopOffset] = useState<number>(96);
 
   useEffect(() => subscribeCohortState(() => setCohortTick((v) => v + 1)), []);
+
+  useEffect(() => {
+    if (activeProject !== 'northstar' || !p2.phase2Active || p3Active || p4Active || p5Active) return;
+    const measureHud = () => {
+      const topBar = document.querySelector('[data-hud-top-bar]');
+      const objBanner = document.querySelector('[data-testid="hud-current-objective"]');
+      const barBottom = topBar ? topBar.getBoundingClientRect().bottom : 0;
+      const objBottom = objBanner ? objBanner.getBoundingClientRect().bottom : 0;
+      const maxBottom = Math.max(barBottom, objBottom);
+      setPillTopOffset(maxBottom > 0 ? Math.ceil(maxBottom + 12) : 96);
+    };
+    measureHud();
+    window.addEventListener('resize', measureHud);
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measureHud) : null;
+    const topBarEl = document.querySelector('[data-hud-top-bar]');
+    if (observer && topBarEl) observer.observe(topBarEl);
+    return () => {
+      window.removeEventListener('resize', measureHud);
+      observer?.disconnect();
+    };
+  }, [activeProject, p2.phase2Active, p2.scene, p3Active, p4Active, p5Active]);
 
   if (activeProject !== 'northstar' || !p2.phase2Active || p3Active || p4Active || p5Active) return null;
 
@@ -258,8 +281,12 @@ export const NorthstarPhase2Overlay: React.FC = () => {
         </div>
       )}
 
-      {/* Top-Center Phase 2 Pill */}
-      <div className="fixed top-16 sm:top-[68px] left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-3xl flex flex-wrap items-center justify-center gap-2 bg-white/95 backdrop-blur-md border border-[#064E3B]/20 shadow-lg rounded-2xl px-3 py-1.5">
+      {/* Docked Phase 2 Pill — dynamically offset below HUD / CURRENT OBJECTIVE */}
+      <div
+        data-testid="phase2-action-pill"
+        style={{ top: `${pillTopOffset}px` }}
+        className="fixed left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-3xl flex flex-wrap items-center justify-center gap-2 bg-white/95 backdrop-blur-md border border-[#064E3B]/20 shadow-lg rounded-2xl px-3 py-1.5"
+      >
         <span className="px-2.5 py-1 rounded-lg bg-[#064E3B] text-[#FFD43B] text-[11px] font-bold">
           Phase 2 · Scene 0{p2.scene}
         </span>

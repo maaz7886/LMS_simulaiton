@@ -698,7 +698,7 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
               </div>
             </div>
             <div className="text-[11px] text-rose-950 bg-rose-50 border border-rose-200 rounded-xl p-3">
-              <strong>SOP-FRD-901 vs EV-23/EV-26 Reconciliation Notice:</strong> {PHASE7_SOP_RECONCILIATION_NOTE}
+              <strong>Pending Compliance Sign-Off — SOP-FRD-901 vs SOP-LIM-500 (EV-23/EV-26):</strong> {PHASE7_SOP_RECONCILIATION_NOTE}
             </div>
             <div className="border-t border-slate-200 pt-3 space-y-3">
               <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
@@ -768,8 +768,33 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                 Record Final Closure
               </button>
             </div>
-            <div className="bg-slate-900 text-emerald-200 rounded-xl p-3 font-mono text-[11px] overflow-x-auto">
-              <pre>{JSON.stringify(finalAss.lmsPayload, null, 2)}</pre>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-[#064E3B] uppercase tracking-wider">
+                  LMS Final Assessment Payload (800-Mark Schema)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const blob = new Blob([JSON.stringify(finalAss.lmsPayload, null, 2)], {
+                      type: 'application/json',
+                    });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `northstar-lms-payload-${new Date().toISOString().slice(0, 10)}.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#064E3B] text-[#FFD43B] text-[11px] font-bold hover:bg-[#0F766E] cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download JSON
+                </button>
+              </div>
+              <div className="bg-slate-900 text-emerald-200 rounded-xl p-3 font-mono text-[11px] overflow-x-auto">
+                <pre>{JSON.stringify(finalAss.lmsPayload, null, 2)}</pre>
+              </div>
             </div>
             <div className="border-t border-slate-200 pt-3 space-y-3">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -1904,6 +1929,65 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
             >
               <Download className="w-3.5 h-3.5" />
               Export Decisions CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const sim = useSimulationStore.getState();
+                const payload =
+                  isSupabaseConfigured && remoteSnapshot
+                    ? {
+                        exportedAt: new Date().toISOString(),
+                        cohort: selectedCohort,
+                        project: selectedProject,
+                        runs: remoteSnapshot.runs.map((r) => {
+                          const outs = remoteSnapshot.outputsByRun[r.runId] ?? [];
+                          const findOut = (keys: string[]) =>
+                            outs.filter((o) => keys.includes(o.outputKey));
+                          return {
+                            runId: r.runId,
+                            learnerName: r.learnerName,
+                            learnerEmail: r.learnerEmail,
+                            runMode: r.runMode,
+                            status: r.status,
+                            currentPhase: r.currentPhase,
+                            charter: findOut(['project_charter']),
+                            taskMap: findOut(['execution_plan', 'process_map']),
+                            teamTransitionPlan: findOut(['deployment_plan', 'execution_plan']),
+                            boardroomDefense: findOut(['boardroom_defense', 'executive_deliverable']),
+                            postMortem: findOut(['post_mortem']),
+                            decisions: remoteSnapshot.decisions.filter((d) => d.runId === r.runId),
+                          };
+                        }),
+                      }
+                    : {
+                        exportedAt: new Date().toISOString(),
+                        source: 'local_fallback',
+                        project: sim.activeProject,
+                        pilotScope: sim.pilotScope,
+                        pricingModel: sim.pricingModel,
+                        charter: p2.charter,
+                        taskMap: { autonomyChoices: p4.autonomyChoices, wbsItems: p4.wbsItems },
+                        teamTransitionPlan: p4.executionPlan,
+                        boardroomDefense: sim.boardroomDefense,
+                        postMortem: sim.postMortemNotes,
+                        decisionLog: sim.decisionLog,
+                        learners,
+                      };
+                const blob = new Blob([JSON.stringify(payload, null, 2)], {
+                  type: 'application/json',
+                });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `decision-log-${isSupabaseConfigured ? selectedCohort : 'local'}-${new Date().toISOString().slice(0, 10)}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFD43B] text-[#17211C] font-bold hover:bg-[#fcc419] cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export Decision Log JSON
             </button>
           </div>
         </div>

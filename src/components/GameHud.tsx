@@ -13,6 +13,7 @@ import {
   Clock,
   Compass,
   Copy,
+  Download,
   FileSearch,
   HelpCircle,
   LayoutDashboard,
@@ -38,6 +39,11 @@ import {
   V1_PROTOTYPE_ACCOUNTS,
 } from '../dialogue/wisprMissions';
 import { NORTHSTAR_SAMPLE_COMPLAINTS } from '../dialogue/northstarMissions';
+import {
+  NORTHSTAR_GATES,
+  countNonEmptyLines,
+  countWords,
+} from '../config/northstarConfig';
 import { useNorthstarPhase1Store } from '../store/useNorthstarPhase1Store';
 import { useNorthstarPhase2Store } from '../store/useNorthstarPhase2Store';
 import { useNorthstarPhase3Store } from '../store/useNorthstarPhase3Store';
@@ -209,6 +215,10 @@ export const GameHud: React.FC<{
     onboardingDismissed,
     journal,
     decisionLog,
+    pilotScope,
+    pricingModel,
+    boardroomDefense,
+    postMortemNotes,
     evidence,
     initialAccountChoice,
     usabilityLog,
@@ -1013,6 +1023,35 @@ export const GameHud: React.FC<{
     setTimeout(() => setCopiedLog(false), 2000);
   };
 
+  const handleDownloadConsolidatedLog = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      project: activeProject,
+      runMode,
+      pilotScope,
+      pricingModel,
+      charter: p2Full.charter,
+      taskMap: {
+        processMap: p1Full.processMap,
+        autonomyChoices: p4Full.autonomyChoices,
+        wbsItems: p4Full.wbsItems,
+      },
+      teamTransitionPlan: p4Full.executionPlan,
+      boardroom_defense: boardroomDefense,
+      post_mortem: postMortemNotes,
+      decisions: activeDecisions,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `northstar-decision-log-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3.5 sm:p-4">
       {/* TOP BAR */}
@@ -1550,8 +1589,9 @@ export const GameHud: React.FC<{
 
               {/* Northstar Phase 6 Mentor-Graded Written Defense (>= 80 words) */}
               {activeNode.id === 'ns_boardroom_pitch' && (() => {
-                const words = defenseText.trim().split(/\s+/).filter(Boolean).length;
-                const canSubmit = words >= 80;
+                const words = countWords(defenseText);
+                const minWords = NORTHSTAR_GATES.minBoardroomDefenseWords;
+                const canSubmit = words >= minWords;
                 return (
                   <div className="rounded-xl bg-white/10 border border-white/15 p-3 space-y-2.5 text-xs">
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
@@ -1581,7 +1621,7 @@ export const GameHud: React.FC<{
                       <div className="flex justify-between text-[10px] text-white/75">
                         <span>Written Defense for Mentors (cite your KPIs, scope, pricing & guardrails)</span>
                         <span className={canSubmit ? 'text-emerald-300 font-bold' : 'text-[#FFD43B] font-bold'}>
-                          {words} / 80 words min
+                          {words} / {minWords} words min
                         </span>
                       </div>
                       <textarea
@@ -1607,7 +1647,7 @@ export const GameHud: React.FC<{
                     >
                       {canSubmit
                         ? `Submit ${renewalChoice} & Written Defense`
-                        : `Write at least ${80 - words} more word(s) to submit`}
+                        : `Write at least ${minWords - words} more word(s) to submit`}
                     </button>
                   </div>
                 );
@@ -1886,14 +1926,27 @@ export const GameHud: React.FC<{
                       Timeline ({activeTimeline.length})
                     </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleCopyDecisionLog}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#F5F7F6] hover:bg-[#FFD43B]/40 text-[#064E3B] font-semibold cursor-pointer"
-                  >
-                    {copiedLog ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                    {copiedLog ? 'Copied' : 'Export'}
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={handleCopyDecisionLog}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#F5F7F6] hover:bg-[#FFD43B]/40 text-[#064E3B] font-semibold cursor-pointer"
+                    >
+                      {copiedLog ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      {copiedLog ? 'Copied' : 'Copy'}
+                    </button>
+                    {isNorthstar && (
+                      <button
+                        type="button"
+                        onClick={handleDownloadConsolidatedLog}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#064E3B] hover:bg-[#0F766E] text-[#FFD43B] font-semibold cursor-pointer"
+                        title="Download consolidated Decision Log JSON (charter, task map, team plan, boardroom_defense)"
+                      >
+                        <Download className="w-3 h-3" />
+                        JSON
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {journalTab === 'decisions' ? (
@@ -2370,20 +2423,27 @@ export const GameHud: React.FC<{
                   </ul>
                 </div>
 
-                {isNorthstar && (
-                  <label className="block space-y-1">
-                    <span className="font-bold text-[#064E3B] block">
-                      5-Line Post-Mortem (What broke, why, and what you would change)
-                    </span>
-                    <textarea
-                      rows={3}
-                      value={postMortemInput}
-                      onChange={(e) => setPostMortemInput(e.target.value)}
-                      placeholder="1. What broke... 2. Why... 3. What I will change..."
-                      className="w-full p-2.5 rounded-xl border border-[#064E3B]/20 text-xs focus:outline-none focus:border-[#0F766E]"
-                    />
-                  </label>
-                )}
+                {isNorthstar && (() => {
+                  const lineCount = countNonEmptyLines(postMortemInput);
+                  const minLines = NORTHSTAR_GATES.minPostMortemLines;
+                  return (
+                    <label className="block space-y-1">
+                      <span className="font-bold text-[#064E3B] flex items-center justify-between gap-2">
+                        <span>5-Line Post-Mortem (What broke, why, and what you would change)</span>
+                        <span className={`font-mono text-[10px] ${lineCount >= minLines ? 'text-emerald-700' : 'text-red-700'}`}>
+                          {lineCount} / {minLines} lines min
+                        </span>
+                      </span>
+                      <textarea
+                        rows={5}
+                        value={postMortemInput}
+                        onChange={(e) => setPostMortemInput(e.target.value)}
+                        placeholder={'1. What broke?\n2. Root cause / which decision triggered it?\n3. Which KPI or guardrail failed?\n4. What fix will you apply?\n5. How will you verify it before the Boardroom Gate?'}
+                        className="w-full p-2.5 rounded-xl border border-[#064E3B]/20 text-xs focus:outline-none focus:border-[#0F766E]"
+                      />
+                    </label>
+                  );
+                })()}
 
                 <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[#064E3B]/10">
                   <button
@@ -2393,17 +2453,31 @@ export const GameHud: React.FC<{
                   >
                     Restart Simulation
                   </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      isNorthstar
-                        ? savePostMortemAndReplay(postMortemInput)
-                        : replayFromLastGate()
-                    }
-                    className="px-4 py-2 rounded-xl bg-[#FFD43B] hover:bg-[#fcc419] text-[#17211C] font-bold cursor-pointer"
-                  >
-                    Replay from Last Gate
-                  </button>
+                  {(() => {
+                    const postMortemReady =
+                      !isNorthstar ||
+                      countNonEmptyLines(postMortemInput) >= NORTHSTAR_GATES.minPostMortemLines;
+                    return (
+                      <button
+                        type="button"
+                        disabled={!postMortemReady}
+                        onClick={() => {
+                          if (!postMortemReady) return;
+                          if (isNorthstar) savePostMortemAndReplay(postMortemInput);
+                          else replayFromLastGate();
+                        }}
+                        className={`px-4 py-2 rounded-xl font-bold ${
+                          postMortemReady
+                            ? 'bg-[#FFD43B] hover:bg-[#fcc419] text-[#17211C] cursor-pointer'
+                            : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                        }`}
+                      >
+                        {postMortemReady
+                          ? 'Replay from Last Gate'
+                          : `Add ${NORTHSTAR_GATES.minPostMortemLines - countNonEmptyLines(postMortemInput)} more line(s) to replay`}
+                      </button>
+                    );
+                  })()}
                 </div>
               </div>
             </motion.div>
@@ -2494,14 +2568,26 @@ export const GameHud: React.FC<{
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#064E3B]/10">
-                  <button
-                    type="button"
-                    onClick={handleCopyDecisionLog}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F5F7F6] hover:bg-[#FFD43B]/40 text-[#064E3B] font-bold cursor-pointer"
-                  >
-                    {copiedLog ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                    {copiedLog ? 'Copied Decision Log' : `Export Decision Log (${decisionLog.length})`}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCopyDecisionLog}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F5F7F6] hover:bg-[#FFD43B]/40 text-[#064E3B] font-bold cursor-pointer"
+                    >
+                      {copiedLog ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                      {copiedLog ? 'Copied Decision Log' : `Copy Log (${decisionLog.length})`}
+                    </button>
+                    {isNorthstar && (
+                      <button
+                        type="button"
+                        onClick={handleDownloadConsolidatedLog}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#064E3B] hover:bg-[#0F766E] text-[#FFD43B] font-bold cursor-pointer"
+                      >
+                        <Download className="w-4 h-4" />
+                        Export Decision Log JSON
+                      </button>
+                    )}
+                  </div>
                   <div className="flex gap-2">
                     <button
                       type="button"

@@ -15,14 +15,24 @@ import { useSimulationStore } from '../store/useSimulationStore';
 
 const NORTHSTAR_CERT_ROADMAP = [
   {
-    cert: '1. AI-Native Project Management',
-    phases: 'Phase 1 · Active',
-    brief: 'Shadow Ravi Menon, Vikram Shah & Meera Iyer, build the 4×4 As-Is Process Map, and complete the Phase 1 Debrief.',
+    cert: '1. AI Foundation',
+    phases: 'Phase 3',
+    brief: 'Assess AI feasibility, tokens, model selection, cost economics, and Kavita’s rulebook prompt.',
   },
   {
-    cert: '2. Next Milestone (Phase 2)',
-    phases: 'Phase 2 · Locked',
-    brief: 'Locked until Phase 1 Current-State Discovery and Ravi Menon’s debrief are completed.',
+    cert: '2. AI Agents & Orchestration',
+    phases: 'Phases 4–5',
+    brief: 'Design human-in-the-loop workflows, n8n build, testing (TC01–TC08), and UAT governance.',
+  },
+  {
+    cert: '3. AI-Native Project Management',
+    phases: 'Phases 1–2, 6 & 8',
+    brief: 'Shadow current operations, author the Project Charter, manage rollout, and lead formal closure.',
+  },
+  {
+    cert: '4. AI-Native Product Management',
+    phases: 'Phases 4, 7 & 8',
+    brief: 'Own task mapping, 30-case evaluation, RICE optimization backlog, and renewal defense.',
   },
 ];
 
@@ -197,7 +207,7 @@ export const CompanyIntroScreen: React.FC<CompanyIntroScreenProps> = ({ onOpenAd
               <h2 className="text-xs font-bold uppercase tracking-wider text-[#064E3B] flex items-center gap-1.5">
                 <Award className="w-4 h-4 text-[#0F766E]" />
                 {activeProject === 'northstar'
-                  ? 'Phase 1 Roadmap · Phase 2 Locked'
+                  ? '4 Official Certifications Across 8 Phases'
                   : '4 Official Certifications Across 6 Phases'}
               </h2>
               <span className="text-[11px] text-[#17211C]/70 flex items-center gap-1">
