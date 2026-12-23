@@ -36,7 +36,7 @@ export function downloadNorthstarPhase6Pdf(
   addLine('Northstar Bank — Deployment & Change Management Plan', 15, true, [6, 78, 59]);
   addLine(`Prepared by: ${learnerName} (AI-Native PM, Sahyadri Tech)`, 10, false, [71, 85, 105]);
   addLine(`Mode: ${s.practiceMode ? 'Practice Mode (Prior Phase Unapproved)' : 'Graded Mode'} · Outcome: ${s.phase6Outcome}`, 10, true, [15, 118, 110]);
-  addLine(`Score: ${totals.total}/100 (MCQs ${totals.mcqPoints}/20 · Strategy ${totals.strategyPoints}/20 · Readiness & Pilot ${totals.readinessAndPilotPoints}/20 · Change & Training ${totals.changeAndTrainingPoints}/20 · Incident & Decisions ${totals.incidentAndDecisionPoints}/20)`, 9, false, [51, 65, 85]);
+  addLine(`Score: ${totals.total}/100 (Part 1 Deploy ${totals.deployJudgmentPoints}/20 · Part 2 Strategy ${totals.deployStrategyMcqPoints}/10 · Part 3 Readiness ${totals.readinessMcqPoints}/10 · Part 4 Change ${totals.changeTrainingMcqPoints}/10 · Part 5 Incident ${totals.incidentMcqPoints}/12 · Q25 Planner ${totals.q25Points}/20 · Q26 Change/Train ${totals.q26Points}/10 · Q27 Incident ${totals.q27Points}/8)`, 9, false, [51, 65, 85]);
   y += 8;
 
   addLine('1. Deployment Strategy', 12, true, [6, 78, 59]);

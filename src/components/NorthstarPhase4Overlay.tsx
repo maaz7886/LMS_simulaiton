@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -26,7 +26,6 @@ import {
   PHASE4_AUTONOMY_ACTIVITIES,
   PHASE4_AUTONOMY_LEVELS,
   PHASE4_CERTIFICATIONS,
-  PHASE4_DECISIONS,
   PHASE4_ENGINEERING_CONCEPTS,
   PHASE4_MCQS,
   PHASE4_RACI_DELIVERABLES,
@@ -53,6 +52,7 @@ import {
   validateWorkflowGraph,
 } from '../store/useNorthstarPhase4Store';
 import { useNorthstarPhase5Store } from '../store/useNorthstarPhase5Store';
+import { isCohortPhaseUnlocked, subscribeCohortState } from '../store/cohortSync';
 import { useSimulationStore } from '../store/useSimulationStore';
 import { downloadNorthstarPhase4Pdf } from '../utils/northstarPhase4Pdf';
 
@@ -61,6 +61,7 @@ const Phase4McqCard: React.FC<{ q: Phase4Mcq }> = ({ q }) => {
   const submitMcq = useNorthstarPhase4Store((s) => s.submitMcq);
   const picked = ans?.latestAttempt ?? null;
   const ok = ans?.isCorrectLatest ?? false;
+  const retryCredit = q.points > 1 ? Math.max(1, q.points - 1) : 1;
 
   return (
     <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5">
@@ -74,7 +75,7 @@ const Phase4McqCard: React.FC<{ q: Phase4Mcq }> = ({ q }) => {
               ok ? 'bg-emerald-100 text-[#064E3B]' : 'bg-amber-100 text-amber-800'
             }`}
           >
-            {ok ? (ans.isCorrectFirstTry ? `+${q.points} pts` : `+${Math.max(3, q.points - 1)} pts`) : 'Revise'}
+            {ok ? (ans.isCorrectFirstTry ? `+${q.points} pts` : `+${retryCredit} pts`) : 'Revise'}
           </span>
         )}
       </div>
@@ -105,9 +106,9 @@ const Phase4McqCard: React.FC<{ q: Phase4Mcq }> = ({ q }) => {
           );
         })}
       </div>
-      {ans && (
+      {ans && picked && (
         <p className={`text-[11px] font-medium ${ok ? 'text-[#064E3B]' : 'text-amber-800'}`}>
-          {ok ? q.correctFeedback : q.incorrectFeedback}
+          {ok ? q.correctFeedback : q.optionExplanations[picked]}
         </p>
       )}
     </div>
@@ -154,6 +155,44 @@ export const NorthstarPhase4Overlay: React.FC = () => {
 
   // Risk local add
   const [customRiskName, setCustomRiskName] = useState('');
+  const [cohortTick, setCohortTick] = useState(0);
+  const [pillTopOffset, setPillTopOffset] = useState(124);
+
+  useEffect(() => subscribeCohortState(() => setCohortTick((n) => n + 1)), []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || activeProject !== 'northstar' || !p4.phase4Active || p5Active) return;
+    const measureHud = () => {
+      const topBar = document.querySelector('[data-hud-top-bar]');
+      const obj = document.querySelector('[data-testid="hud-current-objective"]');
+      let maxBottom = 0;
+      if (topBar) maxBottom = Math.max(maxBottom, topBar.getBoundingClientRect().bottom);
+      if (obj) maxBottom = Math.max(maxBottom, obj.getBoundingClientRect().bottom);
+      setPillTopOffset(maxBottom > 0 ? Math.ceil(maxBottom + 12) : 124);
+    };
+    measureHud();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measureHud) : null;
+    const topBar = document.querySelector('[data-hud-top-bar]');
+    const obj = document.querySelector('[data-testid="hud-current-objective"]');
+    if (ro && topBar) ro.observe(topBar);
+    if (ro && obj) ro.observe(obj);
+    window.addEventListener('resize', measureHud);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measureHud);
+    };
+  }, [activeProject, p4.phase4Active, p5Active, p4.scene]);
+
+  void cohortTick;
+  const phase5CohortUnlocked = isCohortPhaseUnlocked(5);
+  const p5StoreLocked = useNorthstarPhase5Store((s) => s.phase5Locked);
+  const p5LockedByInstructor = p4.phase5Locked || p5StoreLocked || !phase5CohortUnlocked;
+  const canEnterPhase5 = Boolean(p4.planRubric?.approved) && !p5LockedByInstructor;
+  const phase5BlockReason = !p4.planRubric?.approved
+    ? 'Complete and approve the Execution Plan (Scene 08–09) first.'
+    : p5LockedByInstructor
+      ? 'Phase 5 is locked by your instructor. Wait for your instructor to unlock it.'
+      : 'Go to Phase 5';
 
   if (activeProject !== 'northstar' || !p4.phase4Active || p5Active) return null;
 
@@ -211,14 +250,18 @@ export const NorthstarPhase4Overlay: React.FC = () => {
   return (
     <>
       {p4.phase4Paused && (
-        <div className="fixed top-14 inset-x-0 z-40 bg-amber-400 text-slate-950 px-4 py-1.5 text-xs font-bold flex items-center justify-center gap-2 shadow">
+        <div className="fixed top-0 inset-x-0 z-50 bg-amber-400 text-slate-950 px-4 py-1.5 text-xs font-bold flex items-center justify-center gap-2 shadow">
           <PauseCircle className="w-4 h-4" />
           Phase 4 Paused by Instructor — Please wait for the facilitator to resume.
         </div>
       )}
 
       {/* Non-overlapping Top-Center Phase 4 Pill */}
-      <div className="fixed top-16 sm:top-[68px] left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-3xl flex flex-wrap items-center justify-center gap-2 bg-white/95 backdrop-blur-md border border-[#064E3B]/20 shadow-lg rounded-2xl px-3 py-1.5">
+      <div
+        data-testid="phase4-action-pill"
+        style={{ top: `${pillTopOffset}px` }}
+        className="fixed left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-4xl flex flex-wrap items-center justify-center gap-2 bg-white/95 backdrop-blur-md border border-[#064E3B]/20 shadow-lg rounded-2xl px-3 py-1.5"
+      >
         <span className="px-2.5 py-1 rounded-lg bg-[#064E3B] text-[#FFD43B] text-[11px] font-bold">
           Phase 4 · Scene 0{p4.scene}
         </span>
@@ -250,11 +293,18 @@ export const NorthstarPhase4Overlay: React.FC = () => {
         </button>
         <button
           type="button"
+          disabled={!canEnterPhase5}
+          title={phase5BlockReason}
           onClick={() => {
-            const res = useNorthstarPhase5Store.getState().enterPhase5(true);
+            if (!canEnterPhase5) return;
+            const res = useNorthstarPhase5Store.getState().enterPhase5(false);
             if (res.entered) p4.closeDrawer();
           }}
-          className="px-3 py-1 rounded-lg bg-[#064E3B] text-[#FFD43B] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+          className={`px-3 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 ${
+            canEnterPhase5
+              ? 'bg-[#064E3B] text-[#FFD43B] cursor-pointer'
+              : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+          }`}
         >
           Go to Phase 5
           <ArrowRight className="w-3 h-3" />
@@ -305,7 +355,7 @@ export const NorthstarPhase4Overlay: React.FC = () => {
             <div className="p-5 overflow-y-auto space-y-4 flex-1 text-slate-800">
               {/* SCENE 01 */}
               {p4.activeDrawer === 'ravi_execution_handoff' && (() => {
-                const mcq1 = PHASE4_MCQS.find((m) => m.id === 'p4_mcq1')!;
+                const s1Mcqs = PHASE4_MCQS.filter((m) => m.scene === 1);
                 const checkpoints = [
                   'Approved project objectives & success metrics (Phase 2)',
                   'Approved project scope & boundaries (no core banking rebuild)',
@@ -315,7 +365,9 @@ export const NorthstarPhase4Overlay: React.FC = () => {
                   'Mandatory human oversight for suspected fraud & financials',
                   'Proposed routine complaint pilot scope',
                 ];
-                const ready = Boolean(p4.mcqAnswers.p4_mcq1?.isCorrectLatest) && p4.confirmedCheckpoints.length >= 4;
+                const ready =
+                  s1Mcqs.every((m) => Boolean(p4.mcqAnswers[m.id]?.isCorrectLatest)) &&
+                  p4.confirmedCheckpoints.length >= 4;
                 return (
                   <div className="space-y-4">
                     <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 text-xs space-y-1.5">
@@ -345,7 +397,7 @@ export const NorthstarPhase4Overlay: React.FC = () => {
                         );
                       })}
                     </div>
-                    <Phase4McqCard q={mcq1} />
+                    {s1Mcqs.map((q) => <Phase4McqCard key={q.id} q={q} />)}
                     <div className="flex justify-end pt-2 border-t border-slate-200">
                       <button
                         type="button"
@@ -368,8 +420,12 @@ export const NorthstarPhase4Overlay: React.FC = () => {
 
               {/* SCENE 02: AS-IS VS TO-BE PROCESS MAP */}
               {p4.activeDrawer === 'to_be_process_map' && (() => {
+                const s2Mcqs = PHASE4_MCQS.filter((m) => m.scene === 2);
                 const toBeScore = computeToBeScore(p4.toBeStages);
-                const ready = p4.toBeStages.length >= 3 && toBeScore >= 4;
+                const ready =
+                  p4.toBeStages.length >= 3 &&
+                  toBeScore >= 4 &&
+                  s2Mcqs.every((m) => Boolean(p4.mcqAnswers[m.id]?.isCorrectLatest));
                 return (
                   <div className="space-y-4">
                     <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5 text-xs">
@@ -472,6 +528,10 @@ export const NorthstarPhase4Overlay: React.FC = () => {
                       </div>
                     </div>
 
+                    <div className="space-y-2.5">
+                      {s2Mcqs.map((q) => <Phase4McqCard key={q.id} q={q} />)}
+                    </div>
+
                     <div className="flex justify-end pt-2 border-t border-slate-200">
                       <button
                         type="button"
@@ -494,11 +554,11 @@ export const NorthstarPhase4Overlay: React.FC = () => {
 
               {/* SCENE 03: AUTONOMY MATRIX */}
               {p4.activeDrawer === 'autonomy_matrix' && (() => {
-                const dec1 = PHASE4_DECISIONS.find((d) => d.id === 'p4_dec1')!;
-                const ans1 = p4.decisionAnswers[dec1.id];
+                const s3Mcqs = PHASE4_MCQS.filter((m) => m.scene === 3);
                 const autoScore = computeAutonomyScore(p4.autonomyChoices);
                 const allPicked = PHASE4_AUTONOMY_ACTIVITIES.every((a) => Boolean(p4.autonomyChoices[a.id]));
-                const ready = allPicked && Boolean(ans1?.isCorrectLatest);
+                const ready =
+                  allPicked && s3Mcqs.every((m) => Boolean(p4.mcqAnswers[m.id]?.isCorrectLatest));
                 return (
                   <div className="space-y-4">
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
@@ -532,34 +592,8 @@ export const NorthstarPhase4Overlay: React.FC = () => {
                       ))}
                     </div>
 
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
-                      <span className="text-[10px] font-mono font-bold uppercase text-[#0F766E]">
-                        {dec1.title} · {dec1.points} pts
-                      </span>
-                      <p className="text-xs font-bold text-slate-900">{dec1.prompt}</p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                        {(['A', 'B', 'C', 'D'] as Phase4McqOptionKey[]).map((key) => (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => p4.submitDecision(dec1.id, key)}
-                            className={`text-left p-2.5 rounded-lg border text-xs cursor-pointer ${
-                              ans1?.latestAttempt === key
-                                ? ans1.isCorrectLatest
-                                  ? 'bg-emerald-50 border-[#064E3B] text-[#064E3B] font-semibold'
-                                  : 'bg-amber-50 border-amber-400 text-amber-950 font-semibold'
-                                : 'bg-white border-slate-200'
-                            }`}
-                          >
-                            <strong>{key}.</strong> {dec1.options[key]}
-                          </button>
-                        ))}
-                      </div>
-                      {ans1 && (
-                        <p className={`text-[11px] font-medium ${ans1.isCorrectLatest ? 'text-[#064E3B]' : 'text-amber-800'}`}>
-                          {ans1.isCorrectLatest ? dec1.feedback : dec1.incorrectFeedback}
-                        </p>
-                      )}
+                    <div className="space-y-2.5">
+                      {s3Mcqs.map((q) => <Phase4McqCard key={q.id} q={q} />)}
                     </div>
 
                     <div className="flex justify-end pt-2 border-t border-slate-200">
@@ -584,8 +618,10 @@ export const NorthstarPhase4Overlay: React.FC = () => {
 
               {/* SCENE 04: VISUAL AI WORKFLOW BUILDER */}
               {p4.activeDrawer === 'workflow_builder' && (() => {
-                const mcq2 = PHASE4_MCQS.find((m) => m.id === 'p4_mcq2')!;
-                const ready = wfValidation.valid && Boolean(p4.mcqAnswers.p4_mcq2?.isCorrectLatest);
+                const s4Mcqs = PHASE4_MCQS.filter((m) => m.scene === 4);
+                const ready =
+                  wfValidation.valid &&
+                  s4Mcqs.every((m) => Boolean(p4.mcqAnswers[m.id]?.isCorrectLatest));
                 return (
                   <div className="space-y-4">
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
@@ -743,7 +779,9 @@ export const NorthstarPhase4Overlay: React.FC = () => {
                       </div>
                     </div>
 
-                    <Phase4McqCard q={mcq2} />
+                    <div className="space-y-2.5">
+                      {s4Mcqs.map((q) => <Phase4McqCard key={q.id} q={q} />)}
+                    </div>
 
                     <div className="flex justify-end pt-2 border-t border-slate-200">
                       <button
@@ -767,13 +805,13 @@ export const NorthstarPhase4Overlay: React.FC = () => {
 
               {/* SCENE 05: SOPs TO AI INSTRUCTIONS */}
               {p4.activeDrawer === 'sop_instructions' && (() => {
-                const mcq3 = PHASE4_MCQS.find((m) => m.id === 'p4_mcq3')!;
+                const s5Mcqs = PHASE4_MCQS.filter((m) => m.scene === 5);
                 const ai = p4.aiInstruction;
                 const ready =
                   ai.role.trim().length >= 5 &&
                   ai.instructions.trim().length >= 10 &&
                   ai.missingInfoFallback.trim().length >= 8 &&
-                  Boolean(p4.mcqAnswers.p4_mcq3?.isCorrectLatest);
+                  s5Mcqs.every((m) => Boolean(p4.mcqAnswers[m.id]?.isCorrectLatest));
 
                 return (
                   <div className="space-y-4">
@@ -838,7 +876,9 @@ export const NorthstarPhase4Overlay: React.FC = () => {
                       <pre className="overflow-x-auto">{JSON.stringify(ai.jsonSchemaSample, null, 2)}</pre>
                     </div>
 
-                    <Phase4McqCard q={mcq3} />
+                    <div className="space-y-2.5">
+                      {s5Mcqs.map((q) => <Phase4McqCard key={q.id} q={q} />)}
+                    </div>
 
                     <div className="flex justify-end pt-2 border-t border-slate-200">
                       <button
@@ -862,8 +902,12 @@ export const NorthstarPhase4Overlay: React.FC = () => {
 
               {/* SCENE 06: WBS BUILDER */}
               {p4.activeDrawer === 'wbs_builder' && (() => {
+                const s6Mcqs = PHASE4_MCQS.filter((m) => m.scene === 6);
                 const wbsScore = computeWbsScore(p4.wbsItems);
-                const ready = p4.wbsItems.length >= 5 && wbsScore >= 5;
+                const ready =
+                  p4.wbsItems.length >= 5 &&
+                  wbsScore >= 5 &&
+                  s6Mcqs.every((m) => Boolean(p4.mcqAnswers[m.id]?.isCorrectLatest));
                 return (
                   <div className="space-y-4">
                     <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs flex justify-between items-center">
@@ -939,6 +983,10 @@ export const NorthstarPhase4Overlay: React.FC = () => {
                       </div>
                     </div>
 
+                    <div className="space-y-2.5">
+                      {s6Mcqs.map((q) => <Phase4McqCard key={q.id} q={q} />)}
+                    </div>
+
                     <div className="flex justify-end pt-2 border-t border-slate-200">
                       <button
                         type="button"
@@ -961,9 +1009,7 @@ export const NorthstarPhase4Overlay: React.FC = () => {
 
               {/* SCENE 07: RACI, TIMELINE & DEPENDENCIES */}
               {p4.activeDrawer === 'raci_timeline' && (() => {
-                const mcq4 = PHASE4_MCQS.find((m) => m.id === 'p4_mcq4')!;
-                const dec2 = PHASE4_DECISIONS.find((d) => d.id === 'p4_dec2')!;
-                const ans2 = p4.decisionAnswers[dec2.id];
+                const s7Mcqs = PHASE4_MCQS.filter((m) => m.scene === 7);
                 const raciScore = computeRaciScore(p4.raciMatrix);
                 const everyHasA = PHASE4_RACI_DELIVERABLES.every((deliv) =>
                   Object.values(p4.raciMatrix[deliv] ?? {}).includes('A')
@@ -971,8 +1017,7 @@ export const NorthstarPhase4Overlay: React.FC = () => {
                 const ready =
                   everyHasA &&
                   p4.timelineTasks.length >= 2 &&
-                  Boolean(p4.mcqAnswers.p4_mcq4?.isCorrectLatest) &&
-                  Boolean(ans2?.isCorrectLatest);
+                  s7Mcqs.every((m) => Boolean(p4.mcqAnswers[m.id]?.isCorrectLatest));
 
                 return (
                   <div className="space-y-4">
@@ -1092,37 +1137,9 @@ export const NorthstarPhase4Overlay: React.FC = () => {
                       })}
                     </div>
 
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
-                      <span className="text-[10px] font-mono font-bold uppercase text-[#0F766E]">
-                        {dec2.title} · {dec2.points} pts
-                      </span>
-                      <p className="text-xs font-bold text-slate-900">{dec2.prompt}</p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                        {(['A', 'B', 'C', 'D'] as Phase4McqOptionKey[]).map((key) => (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => p4.submitDecision(dec2.id, key)}
-                            className={`text-left p-2.5 rounded-lg border text-xs cursor-pointer ${
-                              ans2?.latestAttempt === key
-                                ? ans2.isCorrectLatest
-                                  ? 'bg-emerald-50 border-[#064E3B] text-[#064E3B] font-semibold'
-                                  : 'bg-amber-50 border-amber-400 text-amber-950 font-semibold'
-                                : 'bg-white border-slate-200'
-                            }`}
-                          >
-                            <strong>{key}.</strong> {dec2.options[key]}
-                          </button>
-                        ))}
-                      </div>
-                      {ans2 && (
-                        <p className={`text-[11px] font-medium ${ans2.isCorrectLatest ? 'text-[#064E3B]' : 'text-amber-800'}`}>
-                          {ans2.isCorrectLatest ? dec2.feedback : dec2.incorrectFeedback}
-                        </p>
-                      )}
+                    <div className="space-y-2.5">
+                      {s7Mcqs.map((q) => <Phase4McqCard key={q.id} q={q} />)}
                     </div>
-
-                    <Phase4McqCard q={mcq4} />
 
                     <div className="flex justify-end pt-2 border-t border-slate-200">
                       <button
@@ -1300,6 +1317,12 @@ export const NorthstarPhase4Overlay: React.FC = () => {
                       </div>
                     </div>
 
+                    <div className="space-y-2.5">
+                      {PHASE4_MCQS.filter((m) => m.scene === 8).map((q) => (
+                        <Phase4McqCard key={q.id} q={q} />
+                      ))}
+                    </div>
+
                     <div className="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-slate-200">
                       <button
                         type="button"
@@ -1398,26 +1421,29 @@ export const NorthstarPhase4Overlay: React.FC = () => {
 
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">MCQs</span>
-                      <p className="font-bold text-base">{totals.mcqPoints} / 20</p>
+                      <span className="text-slate-500">Plan &amp; Eng (Q1–Q9)</span>
+                      <p className="font-bold text-base">{totals.planningEngineeringPoints} / 20</p>
                     </div>
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">Workflow &amp; AI</span>
-                      <p className="font-bold text-base">{totals.workflowAndRespPoints} / 30</p>
+                      <span className="text-slate-500">To-Be/Resp (Q10–Q18)</span>
+                      <p className="font-bold text-base">{totals.toBeRespMcqPoints} / 20</p>
                     </div>
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">Decisions</span>
-                      <p className="font-bold text-base">{totals.decisionPoints} / 10</p>
+                      <span className="text-slate-500">Decisions (Q19–Q24)</span>
+                      <p className="font-bold text-base">{totals.decisionsMcqPoints} / 10</p>
                     </div>
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">WBS &amp; RACI</span>
-                      <p className="font-bold text-base">{totals.wbsAndRaciPoints} / 20</p>
+                      <span className="text-slate-500">WBS/RACI (Q25–Q30)</span>
+                      <p className="font-bold text-base">{totals.wbsRaciMcqPoints} / 12</p>
                     </div>
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">Exec Plan</span>
-                      <p className="font-bold text-base">{totals.executionPlanPoints} / 20</p>
+                      <span className="text-slate-500">Practicals Q31–Q33*</span>
+                      <p className="font-bold text-base">{totals.practicalPoints} / 38</p>
                     </div>
                   </div>
+                  <p className="text-[11px] text-slate-500">
+                    *Practical scores (Q31: {totals.q31Points}/10 · Q32: {totals.q32Points}/8 · Q33: {totals.q33Points}/20) are provisional pending instructor review.
+                  </p>
 
                   {p4.planRubric && (
                     <div className="bg-amber-50/60 border border-amber-200 rounded-xl p-3 text-xs flex items-start gap-2">

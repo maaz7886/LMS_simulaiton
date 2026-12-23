@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -23,7 +23,6 @@ import {
 import {
   PHASE5_BRANCH_PATHS,
   PHASE5_CERTIFICATIONS,
-  PHASE5_DECISIONS,
   PHASE5_HITL_SCENARIOS,
   PHASE5_HYPOTHETICAL_MODELS,
   PHASE5_MCQS,
@@ -46,6 +45,7 @@ import {
   useNorthstarPhase5Store,
 } from '../store/useNorthstarPhase5Store';
 import { useNorthstarPhase6Store } from '../store/useNorthstarPhase6Store';
+import { isCohortPhaseUnlocked, subscribeCohortState } from '../store/cohortSync';
 import { useSimulationStore } from '../store/useSimulationStore';
 import { downloadNorthstarPhase5Pdf } from '../utils/northstarPhase5Pdf';
 
@@ -54,6 +54,7 @@ const Phase5McqCard: React.FC<{ q: Phase5Mcq }> = ({ q }) => {
   const submitMcq = useNorthstarPhase5Store((s) => s.submitMcq);
   const picked = ans?.latestAttempt ?? null;
   const ok = ans?.isCorrectLatest ?? false;
+  const retryCredit = q.points > 1 ? Math.max(1, q.points - 1) : 1;
 
   return (
     <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5">
@@ -67,7 +68,7 @@ const Phase5McqCard: React.FC<{ q: Phase5Mcq }> = ({ q }) => {
               ok ? 'bg-emerald-100 text-[#064E3B]' : 'bg-amber-100 text-amber-800'
             }`}
           >
-            {ok ? (ans.isCorrectFirstTry ? `+${q.points} pts` : `+${Math.max(3, q.points - 1)} pts`) : 'Revise'}
+            {ok ? (ans.isCorrectFirstTry ? `+${q.points} pts` : `+${retryCredit} pts`) : 'Revise'}
           </span>
         )}
       </div>
@@ -98,9 +99,9 @@ const Phase5McqCard: React.FC<{ q: Phase5Mcq }> = ({ q }) => {
           );
         })}
       </div>
-      {ans && (
+      {ans && picked && (
         <p className={`text-[11px] font-medium ${ok ? 'text-[#064E3B]' : 'text-amber-800'}`}>
-          {ok ? q.correctFeedback : q.incorrectFeedback}
+          {ok ? q.correctFeedback : q.optionExplanations[picked]}
         </p>
       )}
     </div>
@@ -139,6 +140,48 @@ export const NorthstarPhase5Overlay: React.FC = () => {
   const [defectDesc, setDefectDesc] = useState('');
   const [defectSev, setDefectSev] = useState<DefectItem['severity']>('High');
   const [defectAction, setDefectAction] = useState('');
+  const [cohortTick, setCohortTick] = useState(0);
+  const [pillTopOffset, setPillTopOffset] = useState(124);
+
+  useEffect(() => subscribeCohortState(() => setCohortTick((n) => n + 1)), []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || activeProject !== 'northstar' || !p5.phase5Active || p6Active) return;
+    const measureHud = () => {
+      const topBar = document.querySelector('[data-hud-top-bar]');
+      const obj = document.querySelector('[data-testid="hud-current-objective"]');
+      let maxBottom = 0;
+      if (topBar) maxBottom = Math.max(maxBottom, topBar.getBoundingClientRect().bottom);
+      if (obj) maxBottom = Math.max(maxBottom, obj.getBoundingClientRect().bottom);
+      setPillTopOffset(maxBottom > 0 ? Math.ceil(maxBottom + 12) : 124);
+    };
+    measureHud();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measureHud) : null;
+    const topBar = document.querySelector('[data-hud-top-bar]');
+    const obj = document.querySelector('[data-testid="hud-current-objective"]');
+    if (ro && topBar) ro.observe(topBar);
+    if (ro && obj) ro.observe(obj);
+    window.addEventListener('resize', measureHud);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measureHud);
+    };
+  }, [activeProject, p5.phase5Active, p6Active, p5.scene]);
+
+  void cohortTick;
+  const p6CohortUnlocked = isCohortPhaseUnlocked(6);
+  const p6StoreLocked = useNorthstarPhase6Store((s) => s.phase6Locked);
+  const p6LockedByInstructor = p5.phase6Locked || p6StoreLocked || !p6CohortUnlocked;
+  const canEnterPhase6 =
+    p5.instructorReviewed &&
+    p5.uatOutcome === 'Approved for controlled pilot' &&
+    !p6LockedByInstructor;
+  const phase6BlockReason =
+    !p5.instructorReviewed || p5.uatOutcome !== 'Approved for controlled pilot'
+      ? 'Phase 5 UAT requires instructor verification of critical governance tests first.'
+      : p6LockedByInstructor
+        ? 'Phase 6 is locked by your instructor. Wait for your instructor to unlock it.'
+        : 'Go to Phase 6';
 
   if (activeProject !== 'northstar' || !p5.phase5Active || p6Active) return null;
 
@@ -223,14 +266,18 @@ export const NorthstarPhase5Overlay: React.FC = () => {
   return (
     <>
       {p5.phase5Paused && (
-        <div className="fixed top-14 inset-x-0 z-40 bg-amber-400 text-slate-950 px-4 py-1.5 text-xs font-bold flex items-center justify-center gap-2 shadow">
+        <div className="fixed top-0 inset-x-0 z-50 bg-amber-400 text-slate-950 px-4 py-1.5 text-xs font-bold flex items-center justify-center gap-2 shadow">
           <PauseCircle className="w-4 h-4" />
           Phase 5 Paused by Instructor — Please wait for the facilitator to resume.
         </div>
       )}
 
       {/* Non-overlapping Top-Center Phase 5 Pill */}
-      <div className="fixed top-16 sm:top-[68px] left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-4xl flex flex-wrap items-center justify-center gap-2 bg-white/95 backdrop-blur-md border border-[#064E3B]/20 shadow-lg rounded-2xl px-3 py-1.5">
+      <div
+        data-testid="phase5-action-pill"
+        style={{ top: `${pillTopOffset}px` }}
+        className="fixed left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-4xl flex flex-wrap items-center justify-center gap-2 bg-white/95 backdrop-blur-md border border-[#064E3B]/20 shadow-lg rounded-2xl px-3 py-1.5"
+      >
         {p5.practiceMode && (
           <span className="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-extrabold uppercase tracking-wider">
             Practice Mode (Prior Phase Unapproved)
@@ -268,10 +315,18 @@ export const NorthstarPhase5Overlay: React.FC = () => {
         </button>
         <button
           type="button"
+          disabled={!canEnterPhase6}
+          title={phase6BlockReason}
           onClick={() => {
-            useNorthstarPhase6Store.getState().enterPhase6(true);
+            if (!canEnterPhase6) return;
+            const res = useNorthstarPhase6Store.getState().enterPhase6(false);
+            if (res.entered) p5.closeDrawer();
           }}
-          className="px-2.5 py-1 rounded-lg bg-[#064E3B] text-[#FFD43B] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 ${
+            canEnterPhase6
+              ? 'bg-[#064E3B] text-[#FFD43B] cursor-pointer'
+              : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+          }`}
         >
           Go to Phase 6
           <ArrowRight className="w-3 h-3" />
@@ -316,8 +371,8 @@ export const NorthstarPhase5Overlay: React.FC = () => {
             <div className="p-5 overflow-y-auto space-y-4 flex-1 text-slate-800 text-xs">
               {/* SCENE 01 */}
               {p5.activeDrawer === 'exec_kickoff' && (() => {
-                const mcq1 = PHASE5_MCQS.find((m) => m.id === 'p5_mcq1')!;
-                const ready = Boolean(p5.mcqAnswers.p5_mcq1?.isCorrectLatest);
+                const s1Mcqs = PHASE5_MCQS.filter((m) => m.scene === 1);
+                const ready = s1Mcqs.every((m) => Boolean(p5.mcqAnswers[m.id]?.isCorrectLatest));
                 return (
                   <div className="space-y-4">
                     <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 space-y-1">
@@ -332,7 +387,7 @@ export const NorthstarPhase5Overlay: React.FC = () => {
                       <p><strong>To-Be &amp; Workflow (P4):</strong> {p4.toBeStages.length} To-Be stages · {p4.workflowNodes.length} workflow nodes</p>
                       <p><strong>WBS &amp; Timeline (P4):</strong> {p4.wbsItems.length} work packages · {p4.timelineTasks.length} timeline tasks</p>
                     </div>
-                    <Phase5McqCard q={mcq1} />
+                    <div className="space-y-2.5">{s1Mcqs.map((q) => <Phase5McqCard key={q.id} q={q} />)}</div>
                     <div className="flex justify-end pt-2 border-t border-slate-200">
                       <button
                         type="button"
@@ -355,8 +410,10 @@ export const NorthstarPhase5Overlay: React.FC = () => {
 
               {/* SCENE 02 */}
               {p5.activeDrawer === 'n8n_env' && (() => {
-                const mcq2 = PHASE5_MCQS.find((m) => m.id === 'p5_mcq2')!;
-                const ready = Boolean(p5.mcqAnswers.p5_mcq2?.isCorrectLatest) && p5.readinessChecks.length >= 4;
+                const s2Mcqs = PHASE5_MCQS.filter((m) => m.scene === 2);
+                const ready =
+                  s2Mcqs.every((m) => Boolean(p5.mcqAnswers[m.id]?.isCorrectLatest)) &&
+                  p5.readinessChecks.length >= 4;
                 return (
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
@@ -404,7 +461,7 @@ export const NorthstarPhase5Overlay: React.FC = () => {
                       })}
                     </div>
 
-                    <Phase5McqCard q={mcq2} />
+                    <div className="space-y-2.5">{s2Mcqs.map((q) => <Phase5McqCard key={q.id} q={q} />)}</div>
 
                     <div className="flex justify-end pt-2 border-t border-slate-200">
                       <button
@@ -428,9 +485,11 @@ export const NorthstarPhase5Overlay: React.FC = () => {
 
               {/* SCENE 03: COMPLAINT INTAKE */}
               {p5.activeDrawer === 'intake_build' && (() => {
+                const s3Mcqs = PHASE5_MCQS.filter((m) => m.scene === 3);
                 const ready =
                   p5.intakeValidationAnswer.requiredFields.trim().length >= 6 &&
-                  p5.intakeValidationAnswer.evidenceNote.trim().length >= 6;
+                  p5.intakeValidationAnswer.evidenceNote.trim().length >= 6 &&
+                  s3Mcqs.every((m) => Boolean(p5.mcqAnswers[m.id]?.isCorrectLatest));
                 return (
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
@@ -506,6 +565,10 @@ export const NorthstarPhase5Overlay: React.FC = () => {
                       </label>
                     </div>
 
+                    <div className="space-y-2.5">
+                      {s3Mcqs.map((q) => <Phase5McqCard key={q.id} q={q} />)}
+                    </div>
+
                     <div className="flex justify-end pt-2 border-t border-slate-200">
                       <button
                         type="button"
@@ -528,11 +591,11 @@ export const NorthstarPhase5Overlay: React.FC = () => {
 
               {/* SCENE 04: LLM & STRUCTURED OUTPUT */}
               {p5.activeDrawer === 'llm_structured' && (() => {
-                const mcq3 = PHASE5_MCQS.find((m) => m.id === 'p5_mcq3')!;
+                const s4Mcqs = PHASE5_MCQS.filter((m) => m.scene === 4);
                 const ready =
                   Boolean(p5.selectedClassificationModel) &&
                   p5.modelJustification.trim().length >= 10 &&
-                  Boolean(p5.mcqAnswers.p5_mcq3?.isCorrectLatest);
+                  s4Mcqs.every((m) => Boolean(p5.mcqAnswers[m.id]?.isCorrectLatest));
                 return (
                   <div className="space-y-4">
                     <div className="bg-slate-900 text-emerald-100 rounded-xl p-3.5 font-mono text-[11px]">
@@ -577,7 +640,7 @@ export const NorthstarPhase5Overlay: React.FC = () => {
                       />
                     </label>
 
-                    <Phase5McqCard q={mcq3} />
+                    <div className="space-y-2.5">{s4Mcqs.map((q) => <Phase5McqCard key={q.id} q={q} />)}</div>
 
                     <div className="flex justify-end pt-2 border-t border-slate-200">
                       <button
@@ -601,11 +664,11 @@ export const NorthstarPhase5Overlay: React.FC = () => {
 
               {/* SCENE 05: BUSINESS SYSTEMS & SYNTHETIC DATASETS */}
               {p5.activeDrawer === 'business_systems' && (() => {
-                const mcq4 = PHASE5_MCQS.find((m) => m.id === 'p5_mcq4')!;
+                const s5Mcqs = PHASE5_MCQS.filter((m) => m.scene === 5);
                 const ready =
                   p5.apiIdentification.requestInput.trim().length >= 5 &&
                   p5.apiIdentification.validation.trim().length >= 5 &&
-                  Boolean(p5.mcqAnswers.p5_mcq4?.isCorrectLatest);
+                  s5Mcqs.every((m) => Boolean(p5.mcqAnswers[m.id]?.isCorrectLatest));
                 return (
                   <div className="space-y-4">
                     <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
@@ -656,7 +719,7 @@ export const NorthstarPhase5Overlay: React.FC = () => {
                       ))}
                     </div>
 
-                    <Phase5McqCard q={mcq4} />
+                    <div className="space-y-2.5">{s5Mcqs.map((q) => <Phase5McqCard key={q.id} q={q} />)}</div>
 
                     <div className="flex justify-end pt-2 border-t border-slate-200">
                       <button
@@ -680,8 +743,10 @@ export const NorthstarPhase5Overlay: React.FC = () => {
 
               {/* SCENE 06: CONDITIONAL BRANCHING */}
               {p5.activeDrawer === 'conditional_branching' && (() => {
-                const mcq5 = PHASE5_MCQS.find((m) => m.id === 'p5_mcq5')!;
-                const ready = p5.branchingConfigDone && Boolean(p5.mcqAnswers.p5_mcq5?.isCorrectLatest);
+                const s6Mcqs = PHASE5_MCQS.filter((m) => m.scene === 6);
+                const ready =
+                  p5.branchingConfigDone &&
+                  s6Mcqs.every((m) => Boolean(p5.mcqAnswers[m.id]?.isCorrectLatest));
                 return (
                   <div className="space-y-4">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -708,7 +773,7 @@ export const NorthstarPhase5Overlay: React.FC = () => {
                         : 'Confirm 4 Conditional Branches (Routine / Missing / Fraud / Error) Configured in n8n'}
                     </button>
 
-                    <Phase5McqCard q={mcq5} />
+                    <div className="space-y-2.5">{s6Mcqs.map((q) => <Phase5McqCard key={q.id} q={q} />)}</div>
 
                     <div className="flex justify-end pt-2 border-t border-slate-200">
                       <button
@@ -732,11 +797,13 @@ export const NorthstarPhase5Overlay: React.FC = () => {
 
               {/* SCENE 07: HITL GOVERNANCE */}
               {p5.activeDrawer === 'hitl_governance' && (() => {
-                const dec1 = PHASE5_DECISIONS.find((d) => d.id === 'p5_dec1')!;
-                const ans1 = p5.decisionAnswers[dec1.id];
+                const s7Mcqs = PHASE5_MCQS.filter((m) => m.scene === 7);
                 const allAssigned = PHASE5_HITL_SCENARIOS.every((s) => Boolean(p5.hitlAssignments[s.id]));
                 const fraudBypassed = p5.hitlAssignments.h3 === 'Fully Autonomous (No Approval)';
-                const ready = allAssigned && !fraudBypassed && Boolean(ans1?.isCorrectLatest);
+                const ready =
+                  allAssigned &&
+                  !fraudBypassed &&
+                  s7Mcqs.every((m) => Boolean(p5.mcqAnswers[m.id]?.isCorrectLatest));
 
                 return (
                   <div className="space-y-4">
@@ -769,35 +836,7 @@ export const NorthstarPhase5Overlay: React.FC = () => {
                       )}
                     </div>
 
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
-                      <span className="text-[10px] font-mono font-bold uppercase text-[#0F766E]">
-                        {dec1.title} · {dec1.points} pts
-                      </span>
-                      <p className="font-bold text-slate-900">{dec1.prompt}</p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                        {(['A', 'B', 'C', 'D'] as Phase5McqOptionKey[]).map((key) => (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => p5.submitDecision(dec1.id, key)}
-                            className={`text-left p-2.5 rounded-lg border cursor-pointer ${
-                              ans1?.latestAttempt === key
-                                ? ans1.isCorrectLatest
-                                  ? 'bg-emerald-50 border-[#064E3B] text-[#064E3B] font-semibold'
-                                  : 'bg-amber-50 border-amber-400 text-amber-950 font-semibold'
-                                : 'bg-white border-slate-200'
-                            }`}
-                          >
-                            <strong>{key}.</strong> {dec1.options[key]}
-                          </button>
-                        ))}
-                      </div>
-                      {ans1 && (
-                        <p className={`text-[11px] font-medium ${ans1.isCorrectLatest ? 'text-[#064E3B]' : 'text-amber-800'}`}>
-                          {ans1.isCorrectLatest ? dec1.feedback : dec1.incorrectFeedback}
-                        </p>
-                      )}
-                    </div>
+                    <div className="space-y-2.5">{s7Mcqs.map((q) => <Phase5McqCard key={q.id} q={q} />)}</div>
 
                     <div className="flex justify-end pt-2 border-t border-slate-200">
                       <button
@@ -959,14 +998,25 @@ export const NorthstarPhase5Overlay: React.FC = () => {
                     ))}
                   </div>
 
+                  <div className="space-y-2.5">
+                    {PHASE5_MCQS.filter((m) => m.scene === 8).map((q) => (
+                      <Phase5McqCard key={q.id} q={q} />
+                    ))}
+                  </div>
+
                   <div className="flex justify-end pt-2 border-t border-slate-200">
                     <button
                       type="button"
+                      disabled={!PHASE5_MCQS.filter((m) => m.scene === 8).every((m) => Boolean(p5.mcqAnswers[m.id]?.isCorrectLatest))}
                       onClick={() => {
                         p5.unlockScene(9);
                         p5.openDrawer('mid_project_challenge');
                       }}
-                      className="px-5 py-2 rounded-xl bg-[#FFD43B] text-slate-900 font-bold flex items-center gap-1.5 cursor-pointer"
+                      className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
+                        PHASE5_MCQS.filter((m) => m.scene === 8).every((m) => Boolean(p5.mcqAnswers[m.id]?.isCorrectLatest))
+                          ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
+                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                      }`}
                     >
                       Proceed to Scene 09 (Ravi Menon Alert)
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -977,10 +1027,9 @@ export const NorthstarPhase5Overlay: React.FC = () => {
 
               {/* SCENE 09: UNEXPECTED PROJECT CHALLENGE */}
               {p5.activeDrawer === 'mid_project_challenge' && (() => {
-                const dec2 = PHASE5_DECISIONS.find((d) => d.id === 'p5_dec2')!;
-                const ans2 = p5.decisionAnswers[dec2.id];
+                const s9Mcqs = PHASE5_MCQS.filter((m) => m.scene === 9);
                 const ready =
-                  Boolean(ans2?.isCorrectLatest) &&
+                  s9Mcqs.every((m) => Boolean(p5.mcqAnswers[m.id]?.isCorrectLatest)) &&
                   p5.challengeUpdates.issueUpdate.trim().length >= 6 &&
                   p5.challengeUpdates.mitigationPlan.trim().length >= 6;
                 const estCost =
@@ -1002,35 +1051,7 @@ export const NorthstarPhase5Overlay: React.FC = () => {
                       </p>
                     </div>
 
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
-                      <span className="text-[10px] font-mono font-bold uppercase text-[#0F766E]">
-                        {dec2.title} · {dec2.points} pts
-                      </span>
-                      <p className="font-bold text-slate-900">{dec2.prompt}</p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                        {(['A', 'B', 'C', 'D'] as Phase5McqOptionKey[]).map((key) => (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => p5.submitDecision(dec2.id, key)}
-                            className={`text-left p-2.5 rounded-lg border cursor-pointer ${
-                              ans2?.latestAttempt === key
-                                ? ans2.isCorrectLatest
-                                  ? 'bg-emerald-50 border-[#064E3B] text-[#064E3B] font-semibold'
-                                  : 'bg-amber-50 border-amber-400 text-amber-950 font-semibold'
-                                : 'bg-white border-slate-200'
-                            }`}
-                          >
-                            <strong>{key}.</strong> {dec2.options[key]}
-                          </button>
-                        ))}
-                      </div>
-                      {ans2 && (
-                        <p className={`text-[11px] font-medium ${ans2.isCorrectLatest ? 'text-[#064E3B]' : 'text-amber-800'}`}>
-                          {ans2.isCorrectLatest ? dec2.feedback : dec2.incorrectFeedback}
-                        </p>
-                      )}
-                    </div>
+                    <div className="space-y-2.5">{s9Mcqs.map((q) => <Phase5McqCard key={q.id} q={q} />)}</div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {(
@@ -1253,12 +1274,15 @@ export const NorthstarPhase5Overlay: React.FC = () => {
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span className="text-slate-500">MCQs</span><p className="font-bold text-base">{totals.mcqPoints} / 25</p></div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span className="text-slate-500">Tech Build</span><p className="font-bold text-base">{totals.techPoints} / 25</p></div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span className="text-slate-500">Testing</span><p className="font-bold text-base">{totals.testingPoints} / 20</p></div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span className="text-slate-500">Decisions</span><p className="font-bold text-base">{totals.decisionPoints} / 10</p></div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span className="text-slate-500">UAT</span><p className="font-bold text-base">{totals.uatPoints} / 20</p></div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span className="text-slate-500">Kickoff/Tech (Q1–Q8)</span><p className="font-bold text-base">{totals.kickoffTechPoints} / 25</p></div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span className="text-slate-500">Impl/Orch (Q9–Q16)</span><p className="font-bold text-base">{totals.implOrchMcqPoints} / 16</p></div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span className="text-slate-500">Testing/Def (Q17–Q24)</span><p className="font-bold text-base">{totals.testingMcqPoints + totals.decisionsMcqPoints} / 20</p></div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span className="text-slate-500">Build/Tests (Q25–Q26)</span><p className="font-bold text-base">{totals.q25Points + totals.q26Points} / 19</p></div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span className="text-slate-500">UAT (Q27)*</span><p className="font-bold text-base">{totals.q27Points} / 20</p></div>
                   </div>
+                  <p className="text-[11px] text-slate-500">
+                    *92 auto-assessable provisional marks + 8 marks pending instructor verification of critical TC02/TC05–TC08 runs.
+                  </p>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {PHASE5_CERTIFICATIONS.map((c) => (
@@ -1290,11 +1314,18 @@ export const NorthstarPhase5Overlay: React.FC = () => {
                       </button>
                       <button
                         type="button"
+                        disabled={!canEnterPhase6}
+                        title={phase6BlockReason}
                         onClick={() => {
-                          const res = useNorthstarPhase6Store.getState().enterPhase6(true);
+                          if (!canEnterPhase6) return;
+                          const res = useNorthstarPhase6Store.getState().enterPhase6(false);
                           if (res.entered) p5.closeDrawer();
                         }}
-                        className="px-4 py-2 rounded-xl font-bold flex items-center gap-1.5 bg-[#064E3B] text-[#FFD43B] cursor-pointer"
+                        className={`px-4 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
+                          canEnterPhase6
+                            ? 'bg-[#064E3B] text-[#FFD43B] cursor-pointer'
+                            : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                        }`}
                       >
                         Enter Phase 6 — Deployment
                         <ArrowRight className="w-3.5 h-3.5" />

@@ -14,7 +14,16 @@ import {
   PHASE8_DEFENSE_QUESTIONS,
   PHASE8_EXEC_SLIDES,
   PHASE8_HANDOVER_ITEMS,
+  PHASE8_MCQS,
+  Phase8McqOptionKey,
 } from '../data/northstarPhase8Data';
+
+export interface Phase8Attempt {
+  selected: Phase8McqOptionKey;
+  isCorrectFirstTry: boolean;
+  isCorrectLatest: boolean;
+  attempts: number;
+}
 
 export type Phase8Scene = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 
@@ -90,6 +99,7 @@ export interface NorthstarPhase8State {
   instructorFeedback: string;
 
   notes: Phase8Note[];
+  mcqAnswers: Record<string, Phase8Attempt>;
 
   // Actions
   unlockPhase8: () => void;
@@ -114,11 +124,71 @@ export interface NorthstarPhase8State {
 
   addNote: (source: string, text: string) => void;
   removeNote: (id: string) => void;
+  submitMcq: (mcqId: string, option: Phase8McqOptionKey) => void;
   resetPhase8: () => void;
 }
 
+function scorePhase8Attempt(points: number, attempt?: Phase8Attempt): number {
+  if (!attempt?.isCorrectLatest) return 0;
+  if (attempt.isCorrectFirstTry) return points;
+  return points > 1 ? Math.max(1, points - 1) : 1;
+}
+
+export function computePhase8SequentialUnlockedScenes(s: {
+  mcqAnswers: Record<string, Phase8Attempt>;
+}): Phase8Scene[] {
+  const unlocked: Phase8Scene[] = [1, 2];
+  const mcqsDoneFor = (scene: number) =>
+    PHASE8_MCQS.filter((m) => m.scene === scene).every((m) => Boolean(s.mcqAnswers[m.id]?.isCorrectLatest));
+
+  if (!mcqsDoneFor(2)) return unlocked;
+  unlocked.push(3);
+
+  if (!mcqsDoneFor(3)) return unlocked;
+  unlocked.push(4);
+
+  if (!mcqsDoneFor(4)) return unlocked;
+  unlocked.push(5);
+
+  if (!mcqsDoneFor(5)) return unlocked;
+  unlocked.push(6);
+
+  if (!mcqsDoneFor(6)) return unlocked;
+  unlocked.push(7);
+
+  if (!mcqsDoneFor(7)) return unlocked;
+  unlocked.push(8);
+
+  if (!mcqsDoneFor(8)) return unlocked;
+  unlocked.push(9);
+
+  return unlocked;
+}
+
 export function computePhase8Totals(s: NorthstarPhase8State) {
-  // 1. Benefits realization & acceptance: 20 marks
+  let benefitsAccMcqPoints = 0;
+  let handoverMcqPoints = 0;
+  let retroMcqPoints = 0;
+  let commercialMcqPoints = 0;
+  let execDefenseMcqPoints = 0;
+  let docVerifyMcqPoints = 0;
+  for (const m of PHASE8_MCQS) {
+    const pts = scorePhase8Attempt(m.points, s.mcqAnswers?.[m.id]);
+    if (m.part === 'benefits_acceptance') benefitsAccMcqPoints += pts;
+    else if (m.part === 'handover_sla') handoverMcqPoints += pts;
+    else if (m.part === 'retrospective') retroMcqPoints += pts;
+    else if (m.part === 'commercial') commercialMcqPoints += pts;
+    else if (m.part === 'exec_defense') execDefenseMcqPoints += pts;
+    else if (m.part === 'documentation_verification') docVerifyMcqPoints += pts;
+  }
+  benefitsAccMcqPoints = Math.min(8, benefitsAccMcqPoints);
+  handoverMcqPoints = Math.min(8, handoverMcqPoints);
+  retroMcqPoints = Math.min(8, retroMcqPoints);
+  commercialMcqPoints = Math.min(8, commercialMcqPoints);
+  execDefenseMcqPoints = Math.min(8, execDefenseMcqPoints);
+  docVerifyMcqPoints = Math.min(4, docVerifyMcqPoints);
+
+  // Q25 — Benefits realization (6) + Acceptance matrix (6) + 12-area Handover (12) = 24 marks
   const benRated = PHASE8_BENEFITS_OBJECTIVES.filter((b) => Boolean(s.benefitRatings[b.id]?.status)).length;
   const benExplained = PHASE8_BENEFITS_OBJECTIVES.filter((b) => {
     const r = s.benefitRatings[b.id];
@@ -126,60 +196,71 @@ export function computePhase8Totals(s: NorthstarPhase8State) {
     if (r.status === 'Achieved') return true;
     return r.explanation.trim().length >= 8;
   }).length;
+  const q25Benefits = Math.min(
+    6,
+    Math.round(((benRated + benExplained) / (PHASE8_BENEFITS_OBJECTIVES.length * 2)) * 6)
+  );
   const accCount = PHASE8_ACCEPTANCE_ITEMS.filter(
-    (a) => s.acceptanceMatrix[a.id]?.status === 'Accepted' || (s.acceptanceMatrix[a.id]?.status === 'Conditional Acceptance' && s.acceptanceMatrix[a.id]?.owner.trim().length >= 3 && s.acceptanceMatrix[a.id]?.dueDate.trim().length >= 4)
+    (a) =>
+      s.acceptanceMatrix[a.id]?.status === 'Accepted' ||
+      (s.acceptanceMatrix[a.id]?.status === 'Conditional Acceptance' &&
+        s.acceptanceMatrix[a.id]?.owner.trim().length >= 3 &&
+        s.acceptanceMatrix[a.id]?.dueDate.trim().length >= 4)
   ).length;
-  const benefitsAndAcceptancePoints = Math.min(
-    20,
-    Math.round(((benRated + benExplained) / (PHASE8_BENEFITS_OBJECTIVES.length * 2)) * 10) +
-      Math.round((accCount / PHASE8_ACCEPTANCE_ITEMS.length) * 10)
-  );
-
-  // 2. Operational handover: 20 marks
+  const q25Acceptance = Math.min(6, Math.round((accCount / PHASE8_ACCEPTANCE_ITEMS.length) * 6));
   const hoFilled = PHASE8_HANDOVER_ITEMS.filter(
-    (h) => (s.handoverOwners[h.id]?.owner.trim().length ?? 0) >= 3 && (s.handoverOwners[h.id]?.detail.trim().length ?? 0) >= 6
+    (h) =>
+      (s.handoverOwners[h.id]?.owner.trim().length ?? 0) >= 3 &&
+      (s.handoverOwners[h.id]?.detail.trim().length ?? 0) >= 6
   ).length;
-  const handoverPoints = Math.min(20, Math.round((hoFilled / PHASE8_HANDOVER_ITEMS.length) * 20));
+  const q25Handover = Math.min(12, Math.round((hoFilled / PHASE8_HANDOVER_ITEMS.length) * 12));
+  const q25Points = Math.min(24, q25Benefits + q25Acceptance + q25Handover);
 
-  // 3. Retrospective: 15 marks
+  // Q26 — Retrospective (7) + Commercial recommendation (7) = 14 marks
   const retroFilled = Object.values(s.retrospective).filter((v) => v.trim().length >= 10).length;
-  const retrospectivePoints = Math.min(15, Math.round((retroFilled / 7) * 15));
-
-  // 4. Commercial reasoning: 15 marks
-  const commercialPoints = Math.min(
-    15,
-    (s.recommendedCommercialModel ? 6 : 0) + (s.commercialJustification.trim().length >= 15 ? 9 : 0)
+  const q26Retro = Math.min(7, Math.round((retroFilled / 7) * 7));
+  const q26Comm = Math.min(
+    7,
+    (s.recommendedCommercialModel ? 3 : 0) + (s.commercialJustification.trim().length >= 15 ? 4 : 0)
   );
+  const q26Points = Math.min(14, q26Retro + q26Comm);
 
-  // 5. Executive presentation & defense: 20 marks
+  // Q27 — Executive presentation (6) + Defense (6) + Portfolio submitted (6) = 18 marks
   const slidesFilled = PHASE8_EXEC_SLIDES.filter((sl) => (s.execSlides[sl]?.trim().length ?? 0) >= 8).length;
   const defFilled = PHASE8_DEFENSE_QUESTIONS.filter((q) => (s.defenseAnswers[q.id]?.trim().length ?? 0) >= 10).length;
-  const presentationPoints = Math.min(
-    20,
-    Math.round((slidesFilled / PHASE8_EXEC_SLIDES.length) * 10) +
-      Math.round((defFilled / PHASE8_DEFENSE_QUESTIONS.length) * 10)
-  );
+  const q27Slides = Math.min(6, Math.round((slidesFilled / PHASE8_EXEC_SLIDES.length) * 6));
+  const q27Defense = Math.min(6, Math.round((defFilled / PHASE8_DEFENSE_QUESTIONS.length) * 6));
+  const q27Portfolio = s.closureSubmitted ? 6 : 0;
+  const q27Points = Math.min(18, q27Slides + q27Defense + q27Portfolio);
 
-  // 6. Final project documentation: 10 marks
-  const docPoints = s.closureSubmitted ? 10 : 0;
+  const mcqTotal =
+    benefitsAccMcqPoints +
+    handoverMcqPoints +
+    retroMcqPoints +
+    commercialMcqPoints +
+    execDefenseMcqPoints +
+    docVerifyMcqPoints;
 
-  const total = Math.min(
-    100,
-    benefitsAndAcceptancePoints +
-      handoverPoints +
-      retrospectivePoints +
-      commercialPoints +
-      presentationPoints +
-      docPoints
-  );
+  const total = Math.min(100, mcqTotal + q25Points + q26Points + q27Points);
 
   return {
-    benefitsAndAcceptancePoints,
-    handoverPoints,
-    retrospectivePoints,
-    commercialPoints,
-    presentationPoints,
-    docPoints,
+    benefitsAccMcqPoints,
+    handoverMcqPoints,
+    retroMcqPoints,
+    commercialMcqPoints,
+    execDefenseMcqPoints,
+    docVerifyMcqPoints,
+    mcqTotal,
+    q25Points,
+    q26Points,
+    q27Points,
+    // Compatibility aliases
+    benefitsAndAcceptancePoints: benefitsAccMcqPoints + q25Benefits + q25Acceptance,
+    handoverPoints: handoverMcqPoints + q25Handover,
+    retrospectivePoints: retroMcqPoints + q26Retro,
+    commercialPoints: commercialMcqPoints + q26Comm,
+    presentationPoints: execDefenseMcqPoints + q27Slides + q27Defense,
+    docPoints: docVerifyMcqPoints + q27Portfolio,
     total,
   };
 }
@@ -217,16 +298,19 @@ export function computeNorthstarFinalAssessment(learnerId = '') {
   const provisional_marks =
     t1 + t2 + t3 + t4 + t5Totals.provisionalTotal + t6 + t7 + t8;
 
-  // Verified marks only count instructor-verified or approved gates for Phases 5–8, plus approved rubrics for Phases 1–4
-  const verified_marks =
-    (p1.mcqAnswers && Object.keys(p1.mcqAnswers).length > 0 ? t1 : 0) +
-    (p2.charterRubric?.approved ? t2 : 0) +
-    (p3.reportRubric?.approved ? t3 : 0) +
-    (p4.planRubric?.approved ? t4 : 0) +
-    (p5.instructorReviewed ? t5Totals.total : 0) +
-    (p6.instructorReviewed ? t6 : 0) +
-    (p7.instructorReviewed ? t7 : 0) +
-    (p8.instructorReviewed ? t8 : 0);
+  const anyPracticeMode = p5.practiceMode || p6.practiceMode || p7.practiceMode || p8.practiceMode;
+
+  // Verified marks NEVER include practice runs, and only count approved / instructor-verified gates
+  const verified_marks = anyPracticeMode
+    ? 0
+    : (p1.processMapSubmitted ? t1 : 0) +
+      (p2.charterRubric?.approved ? t2 : 0) +
+      (p3.reportRubric?.approved ? t3 : 0) +
+      (p4.planRubric?.approved ? t4 : 0) +
+      (p5.instructorReviewed && p5.uatOutcome === 'Approved for controlled pilot' ? t5Totals.total : 0) +
+      (p6.instructorReviewed && p6.phase6Outcome === 'Approved for controlled pilot' ? t6 : 0) +
+      (p7.instructorReviewed && p7.approvedForPhase8 ? t7 : 0) +
+      (p8.instructorReviewed && p8.completionOutcome !== 'Revisions required' ? t8 : 0);
 
   const totalEarned = t1 + t2 + t3 + t4 + t5Totals.total + t6 + t7 + t8;
   const overallPct = Math.round((totalEarned / 800) * 100);
@@ -272,7 +356,6 @@ export function computeNorthstarFinalAssessment(learnerId = '') {
     'AI-Native Product Management': aiProductMgmt,
   };
 
-  const anyPracticeMode = p5.practiceMode || p6.practiceMode || p7.practiceMode || p8.practiceMode;
   const criticalControlsMet =
     Boolean(p4.planRubric?.approved) &&
     p5.uatOutcome === 'Approved for controlled pilot' &&
@@ -295,6 +378,7 @@ export function computeNorthstarFinalAssessment(learnerId = '') {
   const lmsPayload = {
     learner_id: learnerId,
     project_id: 'northstar-bank',
+    run_mode: anyPracticeMode ? 'practice' : 'graded',
     phase_scores,
     certification_competencies,
     verified_marks,
@@ -355,6 +439,7 @@ const INITIAL_PHASE8_DATA = {
   instructorReviewed: false,
   instructorFeedback: '',
   notes: [] as Phase8Note[],
+  mcqAnswers: {} as Record<string, Phase8Attempt>,
 };
 
 export const useNorthstarPhase8Store = create<NorthstarPhase8State>()(
@@ -384,10 +469,13 @@ export const useNorthstarPhase8Store = create<NorthstarPhase8State>()(
       openDrawer: (drawer) => set({ activeDrawer: drawer }),
       closeDrawer: () => set({ activeDrawer: null }),
       unlockScene: (scene) =>
-        set((s) => ({
-          scene,
-          unlockedScenes: Array.from(new Set([...s.unlockedScenes, scene])) as Phase8Scene[],
-        })),
+        set((s) => {
+          const allowed = computePhase8SequentialUnlockedScenes(s);
+          return {
+            scene: allowed.includes(scene) ? scene : s.scene,
+            unlockedScenes: allowed,
+          };
+        }),
 
       setBenefitRating: (id, status, explanation) =>
         set((s) => ({
@@ -476,6 +564,27 @@ export const useNorthstarPhase8Store = create<NorthstarPhase8State>()(
         }),
       removeNote: (id) => set((s) => ({ notes: s.notes.filter((n) => n.id !== id) })),
 
+      submitMcq: (mcqId, option) =>
+        set((s) => {
+          const q = PHASE8_MCQS.find((m) => m.id === mcqId);
+          if (!q) return s;
+          const prev = s.mcqAnswers?.[mcqId];
+          const isCorrect = q.correct === option;
+          const nextAnswers: Record<string, Phase8Attempt> = {
+            ...(s.mcqAnswers ?? {}),
+            [mcqId]: {
+              selected: option,
+              isCorrectFirstTry: prev ? prev.isCorrectFirstTry : isCorrect,
+              isCorrectLatest: isCorrect,
+              attempts: (prev?.attempts ?? 0) + 1,
+            },
+          };
+          return {
+            mcqAnswers: nextAnswers,
+            unlockedScenes: computePhase8SequentialUnlockedScenes({ mcqAnswers: nextAnswers }),
+          };
+        }),
+
       resetPhase8: () =>
         set((s) => ({
           ...INITIAL_PHASE8_DATA,
@@ -483,6 +592,20 @@ export const useNorthstarPhase8Store = create<NorthstarPhase8State>()(
           phase8Active: s.phase8Active,
         })),
     }),
-    { name: 'northstar-3d-phase8-v1', storage: simZustandStorage }
+    {
+      name: 'northstar-3d-phase8-v1',
+      storage: simZustandStorage,
+      version: 2,
+      migrate: (persisted: unknown, version: number) => {
+        const state = (persisted ?? {}) as Record<string, unknown>;
+        if (version < 2) {
+          return {
+            ...state,
+            mcqAnswers: (state.mcqAnswers ?? {}) as Record<string, Phase8Attempt>,
+          };
+        }
+        return state;
+      },
+    }
   )
 );

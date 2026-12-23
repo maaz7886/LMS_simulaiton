@@ -88,8 +88,8 @@ import {
 } from '../store/useNorthstarPhase4Store';
 import {
   EXAMPLE_PHASE4_RACI,
-  PHASE4_DECISIONS,
   PHASE4_MCQS,
+  PHASE4_PRACTICALS,
   PHASE4_RACI_DELIVERABLES,
   PHASE4_RACI_ROLES,
 } from '../data/northstarPhase4Data';
@@ -101,8 +101,8 @@ import {
   useNorthstarPhase5Store,
 } from '../store/useNorthstarPhase5Store';
 import {
-  PHASE5_DECISIONS,
   PHASE5_MCQS,
+  PHASE5_PRACTICALS,
   PHASE5_TEST_CASES,
   SAMPLE_VALID_N8N_WORKFLOW,
 } from '../data/northstarPhase5Data';
@@ -112,16 +112,23 @@ import {
   computeReadinessSummary,
   useNorthstarPhase6Store,
 } from '../store/useNorthstarPhase6Store';
+import { PHASE6_MCQS, PHASE6_PRACTICALS } from '../data/northstarPhase6Data';
 import {
   computePhase7Totals,
   useNorthstarPhase7Store,
 } from '../store/useNorthstarPhase7Store';
+import {
+  PHASE7_MCQS,
+  PHASE7_PRACTICALS,
+  PHASE7_SOP_RECONCILIATION_NOTE,
+} from '../data/northstarPhase7Data';
 import {
   ProjectCompletionOutcome,
   computeNorthstarFinalAssessment,
   computePhase8Totals,
   useNorthstarPhase8Store,
 } from '../store/useNorthstarPhase8Store';
+import { PHASE8_MCQS, PHASE8_PRACTICALS } from '../data/northstarPhase8Data';
 
 const PHASE1_SCENES: {
   scene: Phase1Scene;
@@ -619,6 +626,33 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                 Record Phase 6 Decision
               </button>
             </div>
+            <div className="border-t border-slate-200 pt-3 space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Deploy (Q1–Q5)</span><p className="text-base font-bold">{p6Totals.deployJudgmentPoints} / 20</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Strategy (Q6–Q10)</span><p className="text-base font-bold">{p6Totals.deployStrategyMcqPoints} / 10</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Ready (Q11–Q15)</span><p className="text-base font-bold">{p6Totals.readinessMcqPoints} / 10</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Change (Q16–Q20)</span><p className="text-base font-bold">{p6Totals.changeTrainingMcqPoints} / 10</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Incident (Q21–Q24)</span><p className="text-base font-bold">{p6Totals.incidentMcqPoints} / 12</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Practicals (Q25–27)</span><p className="text-base font-bold">{p6Totals.q25Points + p6Totals.q26Points + p6Totals.q27Points} / 38</p></div>
+              </div>
+              <h3 className="font-bold text-[#064E3B]">Phase 6 Answer Keys &amp; Practical Rubrics (Trainer Only · 27 Items · 100 Marks)</h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-72 overflow-y-auto pr-1">
+                {PHASE6_MCQS.map((m) => (
+                  <div key={m.id} className="border border-slate-200 rounded-xl p-2.5">
+                    <p className="font-bold text-[#064E3B]">{m.title} · Correct: {m.correct} ({m.points} pts)</p>
+                    <p className="text-slate-600">{m.correctFeedback}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                {PHASE6_PRACTICALS.map((pr) => (
+                  <div key={pr.id} className="border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-1">
+                    <p className="font-bold text-[#064E3B]">{pr.title}</p>
+                    <p className="text-[11px] text-slate-600">{pr.exampleStrongResponse}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         ) : activeTab === 'northstar_p7' ? (
           <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-4 text-xs">
@@ -661,6 +695,36 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                 <button type="button" onClick={() => p7.approveInstructorReview(false, p7ReviewFeedback)} className="rounded-lg border border-rose-300 bg-rose-50 text-rose-800 font-bold px-3 py-1.5 cursor-pointer">
                   Reject
                 </button>
+              </div>
+            </div>
+            <div className="text-[11px] text-rose-950 bg-rose-50 border border-rose-200 rounded-xl p-3">
+              <strong>SOP-FRD-901 vs EV-23/EV-26 Reconciliation Notice:</strong> {PHASE7_SOP_RECONCILIATION_NOTE}
+            </div>
+            <div className="border-t border-slate-200 pt-3 space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Metrics (Q1–Q5)</span><p className="text-base font-bold">{p7Totals.metricLiteracyPoints} / 20</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Logs (Q6–Q10)</span><p className="text-base font-bold">{p7Totals.perfObservabilityMcqPoints} / 10</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Eval (Q11–Q15)</span><p className="text-base font-bold">{p7Totals.modelEvalMcqPoints} / 10</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Econ (Q16–Q20)</span><p className="text-base font-bold">{p7Totals.unitEconMcqPoints} / 10</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Opt (Q21–Q25)</span><p className="text-base font-bold">{p7Totals.optimizationMcqPoints} / 10</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Practicals (Q26–28)</span><p className="text-base font-bold">{p7Totals.q26Points + p7Totals.q27Points + p7Totals.q28Points} / 40</p></div>
+              </div>
+              <h3 className="font-bold text-[#064E3B]">Phase 7 Answer Keys &amp; Practical Rubrics (Trainer Only · 28 Items · 100 Marks)</h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-72 overflow-y-auto pr-1">
+                {PHASE7_MCQS.map((m) => (
+                  <div key={m.id} className="border border-slate-200 rounded-xl p-2.5">
+                    <p className="font-bold text-[#064E3B]">{m.title} · Correct: {m.correct} ({m.points} pts)</p>
+                    <p className="text-slate-600">{m.correctFeedback}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                {PHASE7_PRACTICALS.map((pr) => (
+                  <div key={pr.id} className="border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-1">
+                    <p className="font-bold text-[#064E3B]">{pr.title}</p>
+                    <p className="text-[11px] text-slate-600">{pr.exampleStrongResponse}</p>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -706,6 +770,31 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
             </div>
             <div className="bg-slate-900 text-emerald-200 rounded-xl p-3 font-mono text-[11px] overflow-x-auto">
               <pre>{JSON.stringify(finalAss.lmsPayload, null, 2)}</pre>
+            </div>
+            <div className="border-t border-slate-200 pt-3 space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>MCQs (Q1–Q24)</span><p className="text-base font-bold">{p8Totals.mcqTotal} / 44</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Q25 Handover</span><p className="text-base font-bold">{p8Totals.q25Points} / 24</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Q26 Retro/Comm</span><p className="text-base font-bold">{p8Totals.q26Points} / 14</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Q27 Exec/Portf</span><p className="text-base font-bold">{p8Totals.q27Points} / 18</p></div>
+              </div>
+              <h3 className="font-bold text-[#064E3B]">Phase 8 Answer Keys &amp; Practical Rubrics (Trainer Only · 27 Items · 100 Marks)</h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-72 overflow-y-auto pr-1">
+                {PHASE8_MCQS.map((m) => (
+                  <div key={m.id} className="border border-slate-200 rounded-xl p-2.5">
+                    <p className="font-bold text-[#064E3B]">{m.title} · Correct: {m.correct} ({m.points} pts)</p>
+                    <p className="text-slate-600">{m.correctFeedback}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                {PHASE8_PRACTICALS.map((pr) => (
+                  <div key={pr.id} className="border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-1">
+                    <p className="font-bold text-[#064E3B]">{pr.title}</p>
+                    <p className="text-[11px] text-slate-600">{pr.exampleStrongResponse}</p>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         ) : activeTab === 'northstar_p5' ? (
@@ -815,11 +904,11 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                 <span className="font-semibold">UAT Outcome: {p5.uatOutcome}</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>MCQs</span><p className="text-lg font-bold">{p5Totals.mcqPoints} / 25</p></div>
-                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Tech Build</span><p className="text-lg font-bold">{p5Totals.techPoints} / 25</p></div>
-                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Testing</span><p className="text-lg font-bold">{p5Totals.testingPoints} / 20</p></div>
-                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Decisions</span><p className="text-lg font-bold">{p5Totals.decisionPoints} / 10</p></div>
-                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>UAT</span><p className="text-lg font-bold">{p5Totals.uatPoints} / 20</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Kickoff/Tech (Q1–Q8)</span><p className="text-lg font-bold">{p5Totals.kickoffTechPoints} / 25</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Impl/Orch (Q9–Q16)</span><p className="text-lg font-bold">{p5Totals.implOrchMcqPoints} / 16</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Testing/Def (Q17–Q24)</span><p className="text-lg font-bold">{p5Totals.testingMcqPoints + p5Totals.decisionsMcqPoints} / 20</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>Build/Tests (Q25–Q26)</span><p className="text-lg font-bold">{p5Totals.q25Points + p5Totals.q26Points} / 19</p></div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span>UAT (Q27)*</span><p className="text-lg font-bold">{p5Totals.q27Points} / 20</p></div>
               </div>
 
               <div className="space-y-1.5">
@@ -863,18 +952,20 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
 
             {/* Keys & Example Valid n8n JSON */}
             <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3 text-xs">
-              <h2 className="text-sm font-bold text-[#064E3B]">Phase 5 Answer Keys &amp; Example Valid n8n Workflow JSON</h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              <h2 className="text-sm font-bold text-[#064E3B]">Phase 5 Answer Keys &amp; Practical Rubrics (Trainer Only · 27 Items · 100 Marks)</h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">
                 {PHASE5_MCQS.map((m) => (
                   <div key={m.id} className="border border-slate-200 rounded-xl p-3">
-                    <p className="font-bold text-[#064E3B]">{m.title} · Correct: {m.correct}</p>
+                    <p className="font-bold text-[#064E3B]">{m.title} · Correct: {m.correct} ({m.points} pts)</p>
                     <p className="text-slate-600">{m.correctFeedback}</p>
                   </div>
                 ))}
-                {PHASE5_DECISIONS.map((d) => (
-                  <div key={d.id} className="border border-slate-200 rounded-xl p-3 bg-amber-50/40">
-                    <p className="font-bold text-[#0F766E]">{d.title} · Correct: {d.correct}</p>
-                    <p className="text-slate-600">{d.feedback}</p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                {PHASE5_PRACTICALS.map((pr) => (
+                  <div key={pr.id} className="border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-1">
+                    <p className="font-bold text-[#064E3B]">{pr.title}</p>
+                    <p className="text-[11px] text-slate-600">{pr.exampleStrongResponse}</p>
                   </div>
                 ))}
               </div>
@@ -969,17 +1060,17 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                 Phase 4 Learner Scorecard ({p4Totals.total} / 100 · {p4Totals.band})
               </h2>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200"><span>MCQs</span><p className="text-lg font-bold">{p4Totals.mcqPoints} / 20</p></div>
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200"><span>Workflow &amp; AI</span><p className="text-lg font-bold">{p4Totals.workflowAndRespPoints} / 30</p></div>
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200"><span>Decisions</span><p className="text-lg font-bold">{p4Totals.decisionPoints} / 10</p></div>
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200"><span>WBS &amp; RACI</span><p className="text-lg font-bold">{p4Totals.wbsAndRaciPoints} / 20</p></div>
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200"><span>Exec Plan</span><p className="text-lg font-bold">{p4Totals.executionPlanPoints} / 20</p></div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200"><span>Plan/Eng (Q1–Q9)</span><p className="text-lg font-bold">{p4Totals.planningEngineeringPoints} / 20</p></div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200"><span>To-Be/Resp (Q10–Q18)</span><p className="text-lg font-bold">{p4Totals.toBeRespMcqPoints} / 20</p></div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200"><span>Decisions (Q19–Q24)</span><p className="text-lg font-bold">{p4Totals.decisionsMcqPoints} / 10</p></div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200"><span>WBS/RACI (Q25–Q30)</span><p className="text-lg font-bold">{p4Totals.wbsRaciMcqPoints} / 12</p></div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200"><span>Practicals (Q31–Q33)</span><p className="text-lg font-bold">{p4Totals.practicalPoints} / 38</p></div>
               </div>
             </div>
 
             <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3 text-xs">
               <h2 className="text-sm font-bold text-[#064E3B]">
-                Example RACI Matrix &amp; MCQ/Decision Answer Keys
+                Example RACI Matrix &amp; Phase 4 Answer Keys / Rubrics (Trainer Only · 33 Items · 100 Marks)
               </h2>
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
                 <table className="w-full text-left">
@@ -1001,7 +1092,7 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                   </tbody>
                 </table>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-72 overflow-y-auto pr-1">
                 {PHASE4_MCQS.map((m) => (
                   <div key={m.id} className="border border-slate-200 rounded-xl p-3 space-y-1">
                     <p className="font-bold text-[#064E3B]">{m.title} · Correct: {m.correct} ({m.points} pts)</p>
@@ -1009,11 +1100,12 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                     <p className="text-slate-500">{m.correctFeedback}</p>
                   </div>
                 ))}
-                {PHASE4_DECISIONS.map((d) => (
-                  <div key={d.id} className="border border-slate-200 rounded-xl p-3 space-y-1 bg-amber-50/40">
-                    <p className="font-bold text-[#0F766E]">{d.title} · Correct: {d.correct} ({d.points} pts)</p>
-                    <p className="text-slate-700">{d.options[d.correct]}</p>
-                    <p className="text-slate-500">{d.feedback}</p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                {PHASE4_PRACTICALS.map((pr) => (
+                  <div key={pr.id} className="border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-1">
+                    <p className="font-bold text-[#064E3B]">{pr.title}</p>
+                    <p className="text-[11px] text-slate-600">{pr.exampleStrongResponse}</p>
                   </div>
                 ))}
               </div>

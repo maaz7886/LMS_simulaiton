@@ -44,7 +44,7 @@ export function downloadNorthstarPhase5Pdf(state: NorthstarPhase5State, learnerN
   addLine('1. Project Summary & Pilot Readiness', 12.5, true, [6, 78, 59]);
   addLine(`UAT Outcome: ${state.uatOutcome} | Instructor Reviewed: ${state.instructorReviewed ? 'Yes' : 'Pending'}`);
   addLine(
-    `Score: ${totals.total}/100 (Provisional: ${totals.provisionalTotal}/100, Pending Instructor Marks: ${totals.pendingInstructorMarks}) | MCQs: ${totals.mcqPoints}/25 | Tech: ${totals.techPoints}/25 | Testing: ${totals.testingPoints}/20 | Decisions: ${totals.decisionPoints}/10 | UAT: ${totals.uatPoints}/20`
+    `Score: ${totals.total}/100 (Provisional: ${totals.provisionalTotal}/100, Pending Instructor Marks: ${totals.pendingInstructorMarks}) | Part 1 Kickoff/Tech (Q1–Q8): ${totals.kickoffTechPoints}/25 | Part 2 Impl/Orch (Q9–Q16): ${totals.implOrchMcqPoints}/16 | Part 3 Testing (Q17–Q21): ${totals.testingMcqPoints}/10 | Part 4 Decisions (Q22–Q24): ${totals.decisionsMcqPoints}/10 | Q25 Build: ${totals.q25Points}/9 | Q26 Tests: ${totals.q26Points}/10 | Q27 UAT: ${totals.q27Points}/20`
   );
   y += 5;
 

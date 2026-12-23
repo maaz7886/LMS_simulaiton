@@ -395,7 +395,9 @@ function collectStructuredOutputForPhase(
       content: {
         executionPlan: state.executionPlan,
         rubric: state.planRubric,
-        wbs: state.wbsRows,
+        wbs: state.wbsItems,
+        workflowNodes: state.workflowNodes,
+        workflowEdges: state.workflowEdges,
       },
     };
   }
@@ -404,8 +406,11 @@ function collectStructuredOutputForPhase(
       outputKey: 'uat_build',
       content: {
         uatOutcome: state.uatOutcome,
-        selectedModel: state.selectedModel,
-        workflowJsonValid: state.workflowJsonValid,
+        selectedModel: state.selectedClassificationModel,
+        workflowJsonValid: Boolean(
+          (state.n8nValidation as { validStaticArchitecture?: boolean } | null)
+            ?.validStaticArchitecture
+        ),
         instructorFeedback: state.instructorFeedback,
       },
     };
@@ -415,7 +420,7 @@ function collectStructuredOutputForPhase(
       outputKey: 'deployment_plan',
       content: {
         outcome: state.phase6Outcome,
-        strategy: state.selectedStrategy,
+        strategy: state.selectedDeployOption,
         pilotScope: state.pilotConfig,
       },
     };
@@ -429,13 +434,13 @@ function collectStructuredOutputForPhase(
       },
     };
   }
-  if (phase === 8 && state.submittedForSignOff) {
+  if (phase === 8 && state.closureSubmitted) {
     return {
       outputKey: 'executive_deliverable',
       content: {
-        finalOutcome: state.finalOutcome,
-        boardSlides: state.slides,
-        commercialOption: state.commercialOption,
+        finalOutcome: state.completionOutcome,
+        boardSlides: state.execSlides,
+        commercialOption: state.recommendedCommercialModel,
         instructorFeedback: state.instructorFeedback,
       },
     };

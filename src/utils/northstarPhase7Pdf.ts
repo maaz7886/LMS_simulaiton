@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf';
-import { PHASE7_PILOT_METRICS } from '../data/northstarPhase7Data';
+import { PHASE7_PILOT_METRICS, PHASE7_SOP_RECONCILIATION_NOTE } from '../data/northstarPhase7Data';
 import {
   NorthstarPhase7State,
   computePhase7Economics,
@@ -38,7 +38,7 @@ export function downloadNorthstarPhase7Pdf(
   addLine('Northstar Bank — AI Performance & Business Impact Report', 15, true, [6, 78, 59]);
   addLine(`Prepared by: ${learnerName} (AI-Native PM, Sahyadri Tech)`, 10, false, [71, 85, 105]);
   addLine(`Mode: ${s.practiceMode ? 'Practice Mode' : 'Graded Mode'} · Phase 8 Approval: ${s.approvedForPhase8 ? 'Approved' : 'Pending'}`, 10, true, [15, 118, 110]);
-  addLine(`Score: ${totals.total}/100 (MCQs ${totals.mcqPoints}/20 · Perf ${totals.perfAnalysisPoints}/20 · Eval ${totals.evalPoints}/20 · Econ ${totals.economicsPoints}/20 · Opt ${totals.optimizationPoints}/20)`, 9, false, [51, 65, 85]);
+  addLine(`Score: ${totals.total}/100 (Part 1 Metrics ${totals.metricLiteracyPoints}/20 · Part 2 Logs ${totals.perfObservabilityMcqPoints}/10 · Part 3 Eval ${totals.modelEvalMcqPoints}/10 · Part 4 Econ ${totals.unitEconMcqPoints}/10 · Part 5 Opt ${totals.optimizationMcqPoints}/10 · Q26 Eval/Logs ${totals.q26Points}/20 · Q27 Econ ${totals.q27Points}/10 · Q28 Backlog/Exp ${totals.q28Points}/10)`, 9, false, [51, 65, 85]);
   y += 8;
 
   addLine('1. Simulated Pilot Baseline vs Actual Results', 12, true, [6, 78, 59]);
@@ -50,6 +50,7 @@ export function downloadNorthstarPhase7Pdf(
   addLine('2. AI Evaluation Dataset Results (30 Synthetic Cases)', 12, true, [6, 78, 59]);
   addLine(`Evaluated: ${evalM.evaluated}/${evalM.totalCases} | Matches: ${evalM.matches} | Mismatches: ${evalM.mismatches} | Measured Accuracy: ${evalM.accuracyPct}%`);
   addLine('Note: Simulated dataset evaluation is separate from externally verified live n8n executions.', 9);
+  addLine(PHASE7_SOP_RECONCILIATION_NOTE, 8.5, true, [146, 64, 14]);
   y += 6;
 
   addLine('3. Unit Economics & Business Value (Illustrative)', 12, true, [6, 78, 59]);

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   BarChart3,
@@ -19,6 +19,7 @@ import {
   PHASE7_METRIC_CATEGORIES,
   PHASE7_METRIC_DEFINITIONS,
   PHASE7_PILOT_METRICS,
+  PHASE7_SOP_RECONCILIATION_NOTE,
   Phase7McqOptionKey,
 } from '../data/northstarPhase7Data';
 import {
@@ -30,6 +31,7 @@ import {
 } from '../store/useNorthstarPhase7Store';
 import { useNorthstarPhase2Store } from '../store/useNorthstarPhase2Store';
 import { useNorthstarPhase8Store } from '../store/useNorthstarPhase8Store';
+import { isCohortPhaseUnlocked, subscribeCohortState } from '../store/cohortSync';
 import { useSimulationStore } from '../store/useSimulationStore';
 import { downloadNorthstarPhase7Pdf } from '../utils/northstarPhase7Pdf';
 
@@ -38,12 +40,13 @@ const McqBlock: React.FC<{ q: (typeof PHASE7_MCQS)[number] }> = ({ q }) => {
   const submitMcq = useNorthstarPhase7Store((s) => s.submitMcq);
   const picked = ans?.selected;
   const ok = ans?.isCorrectLatest;
+  const retryCredit = q.points > 1 ? Math.max(1, q.points - 1) : 1;
 
   return (
     <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0F766E]">
-          {q.certification} · {q.points} pts
+          {q.title} · {q.certification} · {q.points} pts
         </span>
         {ans && (
           <span
@@ -51,7 +54,7 @@ const McqBlock: React.FC<{ q: (typeof PHASE7_MCQS)[number] }> = ({ q }) => {
               ok ? 'bg-emerald-100 text-[#064E3B]' : 'bg-amber-100 text-amber-900'
             }`}
           >
-            {ok ? `+${ans.isCorrectFirstTry ? q.points : Math.max(3, q.points - 1)} pts` : 'Revise'}
+            {ok ? `+${ans.isCorrectFirstTry ? q.points : retryCredit} pts` : 'Revise'}
           </span>
         )}
       </div>
@@ -82,9 +85,9 @@ const McqBlock: React.FC<{ q: (typeof PHASE7_MCQS)[number] }> = ({ q }) => {
           );
         })}
       </div>
-      {ans && (
+      {ans && picked && (
         <p className={`text-[11px] font-medium ${ok ? 'text-[#064E3B]' : 'text-amber-800'}`}>
-          {ok ? q.correctFeedback : q.incorrectFeedback}
+          {ok ? q.correctFeedback : q.optionExplanations[picked]}
         </p>
       )}
     </div>
@@ -105,6 +108,55 @@ export const NorthstarPhase7Overlay: React.FC = () => {
 
   const [newNote, setNewNote] = useState('');
   const [logFilter, setLogFilter] = useState<'ALL' | 'ERRORS'>('ALL');
+  const [cohortTick, setCohortTick] = useState(0);
+  const [pillTopOffset, setPillTopOffset] = useState(124);
+
+  useEffect(() => subscribeCohortState(() => setCohortTick((n) => n + 1)), []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || activeProject !== 'northstar' || !p7.phase7Active || p8Active) return;
+    const measureHud = () => {
+      const topBar = document.querySelector('[data-hud-top-bar]');
+      const obj = document.querySelector('[data-testid="hud-current-objective"]');
+      let maxBottom = 0;
+      if (topBar) maxBottom = Math.max(maxBottom, topBar.getBoundingClientRect().bottom);
+      if (obj) maxBottom = Math.max(maxBottom, obj.getBoundingClientRect().bottom);
+      setPillTopOffset(maxBottom > 0 ? Math.ceil(maxBottom + 12) : 124);
+    };
+    measureHud();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measureHud) : null;
+    const topBar = document.querySelector('[data-hud-top-bar]');
+    const obj = document.querySelector('[data-testid="hud-current-objective"]');
+    if (ro && topBar) ro.observe(topBar);
+    if (ro && obj) ro.observe(obj);
+    window.addEventListener('resize', measureHud);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measureHud);
+    };
+  }, [activeProject, p7.phase7Active, p8Active, p7.scene]);
+
+  void cohortTick;
+  const p8CohortUnlocked = isCohortPhaseUnlocked(8);
+  const p8StoreLocked = useNorthstarPhase8Store((s) => s.phase8Locked);
+  const p8LockedByInstructor = p7.phase8Locked || p8StoreLocked || !p8CohortUnlocked;
+  const canEnterPhase8 = p7.instructorReviewed && p7.approvedForPhase8 && !p8LockedByInstructor;
+  const phase8BlockReason =
+    !p7.instructorReviewed || !p7.approvedForPhase8
+      ? 'Phase 7 optimization review requires instructor approval first.'
+      : p8LockedByInstructor
+        ? 'Phase 8 is locked by your instructor. Wait for your instructor to unlock it.'
+        : 'Go to Phase 8';
+
+  const s2Mcqs = PHASE7_MCQS.filter((m) => m.scene === 2);
+  const s3Mcqs = PHASE7_MCQS.filter((m) => m.scene === 3);
+  const s4Mcqs = PHASE7_MCQS.filter((m) => m.scene === 4);
+  const s5Mcqs = PHASE7_MCQS.filter((m) => m.scene === 5);
+  const s6Mcqs = PHASE7_MCQS.filter((m) => m.scene === 6);
+  const s7Mcqs = PHASE7_MCQS.filter((m) => m.scene === 7);
+  const s8Mcqs = PHASE7_MCQS.filter((m) => m.scene === 8);
+  const allMcqsDone = (list: typeof PHASE7_MCQS) =>
+    list.every((m) => Boolean(p7.mcqAnswers[m.id]?.isCorrectLatest));
 
   if (activeProject !== 'northstar' || !p7.phase7Active || p8Active) return null;
 
@@ -181,7 +233,11 @@ export const NorthstarPhase7Overlay: React.FC = () => {
       )}
 
       {/* Top-Center Phase 7 Pill */}
-      <div className="fixed top-16 sm:top-[68px] left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-4xl flex flex-wrap items-center justify-center gap-2 bg-white/95 backdrop-blur-md border border-[#064E3B]/20 shadow-lg rounded-2xl px-3 py-1.5">
+      <div
+        data-testid="phase7-action-pill"
+        style={{ top: `${pillTopOffset}px` }}
+        className="fixed left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-4xl flex flex-wrap items-center justify-center gap-2 bg-white/95 backdrop-blur-md border border-[#064E3B]/20 shadow-lg rounded-2xl px-3 py-1.5"
+      >
         {p7.practiceMode && (
           <span className="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-extrabold uppercase tracking-wider">
             Practice Mode (Prior Phase Unapproved)
@@ -216,10 +272,18 @@ export const NorthstarPhase7Overlay: React.FC = () => {
         </button>
         <button
           type="button"
+          disabled={!canEnterPhase8}
+          title={phase8BlockReason}
           onClick={() => {
-            useNorthstarPhase8Store.getState().enterPhase8(true);
+            if (!canEnterPhase8) return;
+            const res = useNorthstarPhase8Store.getState().enterPhase8(false);
+            if (res.entered) p7.closeDrawer();
           }}
-          className="px-2.5 py-1 rounded-lg bg-[#064E3B] text-[#FFD43B] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 ${
+            canEnterPhase8
+              ? 'bg-[#064E3B] text-[#FFD43B] cursor-pointer'
+              : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+          }`}
         >
           Go to Phase 8
           <ArrowRight className="w-3 h-3" />
@@ -330,17 +394,17 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                       ))}
                     </div>
                   </div>
-                  <McqBlock q={PHASE7_MCQS[0]} />
+                  <div className="space-y-2.5">{s2Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      disabled={!p7.mcqAnswers[PHASE7_MCQS[0].id]?.isCorrectLatest}
+                      disabled={!allMcqsDone(s2Mcqs)}
                       onClick={() => {
                         p7.unlockScene(3);
                         p7.openDrawer('observability_logs');
                       }}
                       className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        p7.mcqAnswers[PHASE7_MCQS[0].id]?.isCorrectLatest
+                        allMcqsDone(s2Mcqs)
                           ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
                           : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                       }`}
@@ -407,17 +471,17 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                     onChange={(e) => p7.setLogInvestigationNote(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 p-2"
                   />
-                  <McqBlock q={PHASE7_MCQS[1]} />
+                  <div className="space-y-2.5">{s3Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      disabled={p7.investigatedLogIds.length < 2 || p7.logInvestigationNote.trim().length < 15 || !p7.mcqAnswers[PHASE7_MCQS[1].id]?.isCorrectLatest}
+                      disabled={p7.investigatedLogIds.length < 2 || p7.logInvestigationNote.trim().length < 15 || !allMcqsDone(s3Mcqs)}
                       onClick={() => {
                         p7.unlockScene(4);
                         p7.openDrawer('eval_dataset');
                       }}
                       className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        p7.investigatedLogIds.length >= 2 && p7.logInvestigationNote.trim().length >= 15 && p7.mcqAnswers[PHASE7_MCQS[1].id]?.isCorrectLatest
+                        p7.investigatedLogIds.length >= 2 && p7.logInvestigationNote.trim().length >= 15 && allMcqsDone(s3Mcqs)
                           ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
                           : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                       }`}
@@ -453,6 +517,12 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                   <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
                     Metrics are calculated strictly from your actual assessment inputs below (unassessed cases earn 0 marks). Simulated dataset evaluation is separate from externally verified live n8n executions.
                   </p>
+                  <div
+                    data-testid="phase7-sop-reconciliation-note"
+                    className="text-[11px] text-rose-950 bg-rose-50 border border-rose-200 rounded-lg p-2.5"
+                  >
+                    <strong>SOP-FRD-901 vs EV-23/EV-26 Reconciliation Notice:</strong> {PHASE7_SOP_RECONCILIATION_NOTE}
+                  </div>
                   <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
                     {PHASE7_EVAL_DATASET.map((c) => {
                       const rec = p7.evalAssessments[c.id];
@@ -463,6 +533,11 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                             <p className="text-[11px]">{c.scenario}</p>
                             <p className="text-[10px] text-slate-500">Expected: {c.expectedClass} → {c.expectedRouting} ({c.expectedApproval}, {c.expectedPolicy})</p>
                             <p className="text-[10px] text-[#0F766E]">Simulated Output: {c.simulatedModelOutput}</p>
+                            {c.reconciliationFlag && (
+                              <p className="text-[10px] font-bold text-rose-800 bg-rose-50 border border-rose-200 rounded px-1.5 py-0.5 mt-1 inline-block">
+                                ⚠ {c.reconciliationFlag}
+                              </p>
+                            )}
                           </div>
                           <div className="sm:col-span-3">
                             <select
@@ -488,16 +563,17 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                       );
                     })}
                   </div>
+                  <div className="space-y-2.5">{s4Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      disabled={evalMetrics.evaluated < 15}
+                      disabled={evalMetrics.evaluated < 15 || !allMcqsDone(s4Mcqs)}
                       onClick={() => {
                         p7.unlockScene(5);
                         p7.openDrawer('unit_economics');
                       }}
                       className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        evalMetrics.evaluated >= 15
+                        evalMetrics.evaluated >= 15 && allMcqsDone(s4Mcqs)
                           ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
                           : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                       }`}
@@ -561,16 +637,17 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                     onChange={(e) => p7.updateEconInputs({ capacityVsCashNote: e.target.value })}
                     className="w-full rounded-lg border border-slate-200 p-2"
                   />
+                  <div className="space-y-2.5">{s5Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      disabled={p7.econInputs.capacityVsCashNote.trim().length < 15}
+                      disabled={p7.econInputs.capacityVsCashNote.trim().length < 15 || !allMcqsDone(s5Mcqs)}
                       onClick={() => {
                         p7.unlockScene(6);
                         p7.openDrawer('backlog_rice');
                       }}
                       className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        p7.econInputs.capacityVsCashNote.trim().length >= 15
+                        p7.econInputs.capacityVsCashNote.trim().length >= 15 && allMcqsDone(s5Mcqs)
                           ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
                           : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                       }`}
@@ -622,17 +699,17 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                     onChange={(e) => p7.setBacklogJustification(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 p-2"
                   />
-                  <McqBlock q={PHASE7_MCQS[2]} />
+                  <div className="space-y-2.5">{s6Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      disabled={p7.selectedBacklogIds.length < 3 || p7.backlogJustification.trim().length < 12 || !p7.mcqAnswers[PHASE7_MCQS[2].id]?.isCorrectLatest}
+                      disabled={p7.selectedBacklogIds.length < 3 || p7.backlogJustification.trim().length < 12 || !allMcqsDone(s6Mcqs)}
                       onClick={() => {
                         p7.unlockScene(7);
                         p7.openDrawer('improvement_exp');
                       }}
                       className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        p7.selectedBacklogIds.length >= 3 && p7.backlogJustification.trim().length >= 12 && p7.mcqAnswers[PHASE7_MCQS[2].id]?.isCorrectLatest
+                        p7.selectedBacklogIds.length >= 3 && p7.backlogJustification.trim().length >= 12 && allMcqsDone(s6Mcqs)
                           ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
                           : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                       }`}
@@ -692,16 +769,17 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                       </div>
                     ))}
                   </div>
+                  <div className="space-y-2.5">{s7Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      disabled={!p7.selectedExperimentConfig || Object.values(p7.experimentDesign).some((v) => v.trim().length < 6)}
+                      disabled={!p7.selectedExperimentConfig || Object.values(p7.experimentDesign).some((v) => v.trim().length < 6) || !allMcqsDone(s7Mcqs)}
                       onClick={() => {
                         p7.unlockScene(8);
                         p7.openDrawer('stakeholder_review');
                       }}
                       className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        p7.selectedExperimentConfig && Object.values(p7.experimentDesign).every((v) => v.trim().length >= 6)
+                        p7.selectedExperimentConfig && Object.values(p7.experimentDesign).every((v) => v.trim().length >= 6) && allMcqsDone(s7Mcqs)
                           ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
                           : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                       }`}
@@ -750,17 +828,17 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                       <option value="Expand Now">Expand Immediately Across All 59 Analysts</option>
                     </select>
                   </div>
-                  <McqBlock q={PHASE7_MCQS[3]} />
+                  <div className="space-y-2.5">{s8Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      disabled={!p7.mcqAnswers[PHASE7_MCQS[3].id]?.isCorrectLatest}
+                      disabled={!allMcqsDone(s8Mcqs)}
                       onClick={() => {
                         p7.unlockScene(9);
                         p7.openDrawer('optimization_scorecard');
                       }}
                       className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        p7.mcqAnswers[PHASE7_MCQS[3].id]?.isCorrectLatest
+                        allMcqsDone(s8Mcqs)
                           ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
                           : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                       }`}
@@ -775,28 +853,35 @@ export const NorthstarPhase7Overlay: React.FC = () => {
               {/* SCENE 09 & COMPLETE */}
               {(p7.activeDrawer === 'optimization_scorecard' || p7.activeDrawer === 'phase7_complete') && (
                 <div className="space-y-4">
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">MCQs</span>
-                      <p className="font-bold text-sm">{totals.mcqPoints}/20</p>
+                      <span className="text-slate-500">Metrics (Q1–Q5)</span>
+                      <p className="font-bold text-sm">{totals.metricLiteracyPoints}/20</p>
                     </div>
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">Perf Analysis</span>
-                      <p className="font-bold text-sm">{totals.perfAnalysisPoints}/20</p>
+                      <span className="text-slate-500">Logs (Q6–Q10)</span>
+                      <p className="font-bold text-sm">{totals.perfObservabilityMcqPoints}/10</p>
                     </div>
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">AI Evaluation</span>
-                      <p className="font-bold text-sm">{totals.evalPoints}/20</p>
+                      <span className="text-slate-500">Eval (Q11–Q15)</span>
+                      <p className="font-bold text-sm">{totals.modelEvalMcqPoints}/10</p>
                     </div>
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">Economics</span>
-                      <p className="font-bold text-sm">{totals.economicsPoints}/20</p>
+                      <span className="text-slate-500">Econ (Q16–Q20)</span>
+                      <p className="font-bold text-sm">{totals.unitEconMcqPoints}/10</p>
                     </div>
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">Optimization</span>
-                      <p className="font-bold text-sm">{totals.optimizationPoints}/20</p>
+                      <span className="text-slate-500">Opt (Q21–Q25)</span>
+                      <p className="font-bold text-sm">{totals.optimizationMcqPoints}/10</p>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                      <span className="text-slate-500">Practicals Q26–28*</span>
+                      <p className="font-bold text-sm">{totals.q26Points + totals.q27Points + totals.q28Points}/40</p>
                     </div>
                   </div>
+                  <p className="text-[11px] text-slate-500">
+                    *Practicals (Q26 Logs/Eval: {totals.q26Points}/20 · Q27 Econ: {totals.q27Points}/10 · Q28 Backlog/Exp: {totals.q28Points}/10) are provisional pending instructor review.
+                  </p>
                   <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
                     <p className="font-bold text-[#064E3B] flex items-center gap-1.5">
                       <BarChart3 className="w-4 h-4" /> Phase 7 Status: {p7.approvedForPhase8 ? 'Approved for Phase 8 Closure' : p7.reportSubmitted ? 'Submitted — Awaiting Instructor Approval' : 'Draft'}
@@ -819,11 +904,18 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                     </button>
                     <button
                       type="button"
+                      disabled={!canEnterPhase8}
+                      title={phase8BlockReason}
                       onClick={() => {
-                        const res = useNorthstarPhase8Store.getState().enterPhase8(true);
+                        if (!canEnterPhase8) return;
+                        const res = useNorthstarPhase8Store.getState().enterPhase8(false);
                         if (res.entered) p7.closeDrawer();
                       }}
-                      className="px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 bg-[#064E3B] text-[#FFD43B] cursor-pointer"
+                      className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
+                        canEnterPhase8
+                          ? 'bg-[#064E3B] text-[#FFD43B] cursor-pointer'
+                          : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                      }`}
                     >
                       Enter Phase 8 — Project Closure
                       <ArrowRight className="w-3.5 h-3.5" />

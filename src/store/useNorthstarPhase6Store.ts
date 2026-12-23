@@ -3,10 +3,8 @@ import { persist } from 'zustand/middleware';
 import { simZustandStorage } from './simStorage';
 import { useNorthstarPhase5Store } from './useNorthstarPhase5Store';
 import {
-  PHASE6_DECISIONS,
   PHASE6_MCQS,
   PHASE6_READINESS_ITEMS,
-  PHASE6_TRAINING_SCENARIO,
   Phase6McqOptionKey,
 } from '../data/northstarPhase6Data';
 
@@ -187,28 +185,74 @@ export function computeReadinessSummary(states: Record<string, { status: Readine
   return { assessedCount, criticalBlocked, anyBlocked, label };
 }
 
+function scorePhase6Attempt(points: number, attempt?: Phase6Attempt): number {
+  if (!attempt?.isCorrectLatest) return 0;
+  if (attempt.isCorrectFirstTry) return points;
+  return points > 1 ? Math.max(1, points - 1) : 1;
+}
+
+export function computePhase6SequentialUnlockedScenes(s: {
+  mcqAnswers: Record<string, Phase6Attempt>;
+}): Phase6Scene[] {
+  const unlocked: Phase6Scene[] = [1];
+  const mcqsDoneFor = (scene: number) =>
+    PHASE6_MCQS.filter((m) => m.scene === scene).every((m) => Boolean(s.mcqAnswers[m.id]?.isCorrectLatest));
+
+  if (!mcqsDoneFor(1)) return unlocked;
+  unlocked.push(2);
+
+  if (!mcqsDoneFor(2)) return unlocked;
+  unlocked.push(3);
+
+  if (!mcqsDoneFor(3)) return unlocked;
+  unlocked.push(4);
+
+  if (!mcqsDoneFor(4)) return unlocked;
+  unlocked.push(5);
+
+  if (!mcqsDoneFor(5)) return unlocked;
+  unlocked.push(6);
+
+  if (!mcqsDoneFor(6)) return unlocked;
+  unlocked.push(7);
+
+  if (!mcqsDoneFor(7)) return unlocked;
+  unlocked.push(8);
+
+  return unlocked;
+}
+
 export function computePhase6Totals(s: NorthstarPhase6State) {
-  // 1. MCQs & concepts: 20 marks
-  let mcqPoints = 0;
+  let deployJudgmentPoints = 0;
+  let deployStrategyMcqPoints = 0;
+  let readinessMcqPoints = 0;
+  let changeTrainingMcqPoints = 0;
+  let incidentMcqPoints = 0;
   for (const m of PHASE6_MCQS) {
-    const a = s.mcqAnswers[m.id];
-    if (a?.isCorrectLatest) {
-      mcqPoints += a.isCorrectFirstTry ? m.points : Math.max(3, m.points - 1);
-    }
+    const pts = scorePhase6Attempt(m.points, s.mcqAnswers[m.id]);
+    if (m.part === 'deploy_judgment') deployJudgmentPoints += pts;
+    else if (m.part === 'deploy_strategy') deployStrategyMcqPoints += pts;
+    else if (m.part === 'readiness_rollout') readinessMcqPoints += pts;
+    else if (m.part === 'change_training') changeTrainingMcqPoints += pts;
+    else if (m.part === 'incident_decisions') incidentMcqPoints += pts;
   }
+  deployJudgmentPoints = Math.min(20, deployJudgmentPoints);
+  deployStrategyMcqPoints = Math.min(10, deployStrategyMcqPoints);
+  readinessMcqPoints = Math.min(10, readinessMcqPoints);
+  changeTrainingMcqPoints = Math.min(10, changeTrainingMcqPoints);
+  incidentMcqPoints = Math.min(12, incidentMcqPoints);
 
-  // 2. Deployment strategy: 20 marks
-  let strategyPoints = 0;
-  if (s.selectedDeployOption === 'controlled_pilot') strategyPoints += 6;
-  else if (s.selectedDeployOption) strategyPoints += 2;
-  if (s.deployJustification.trim().length >= 15) strategyPoints += 4;
+  // Q25 — Deployment, readiness & controlled pilot planner (20 marks)
+  let q25Strategy = 0;
+  if (s.selectedDeployOption === 'controlled_pilot') q25Strategy += 4;
+  else if (s.selectedDeployOption) q25Strategy += 1;
+  if (s.deployJustification.trim().length >= 15) q25Strategy += 2;
   const filledStrategyFields = Object.values(s.deployStrategy).filter((v) => v.trim().length >= 6).length;
-  strategyPoints += Math.round((filledStrategyFields / 9) * 10);
-  strategyPoints = Math.min(20, strategyPoints);
+  q25Strategy += Math.round((filledStrategyFields / 9) * 4);
+  q25Strategy = Math.min(10, q25Strategy);
 
-  // 3. Readiness & pilot planning: 20 marks
   const readiness = computeReadinessSummary(s.readinessStates);
-  const readinessPts = Math.round((readiness.assessedCount / PHASE6_READINESS_ITEMS.length) * 10);
+  const readinessPts = Math.round((readiness.assessedCount / PHASE6_READINESS_ITEMS.length) * 5);
   const pilotTextFields = [
     s.pilotConfig.rationale,
     s.pilotConfig.baselineComparison,
@@ -221,23 +265,18 @@ export function computePhase6Totals(s: NorthstarPhase6State) {
     s.pilotConfig.stopConditions,
   ];
   const filledPilotFields = pilotTextFields.filter((v) => v.trim().length >= 6).length;
-  const pilotPts = Math.round((filledPilotFields / 9) * 8) + (s.simulatedPilotRun ? 2 : 0);
-  const readinessAndPilotPoints = Math.min(20, readinessPts + pilotPts);
+  const pilotPts = Math.round((filledPilotFields / 9) * 4) + (s.simulatedPilotRun ? 1 : 0);
+  const q25Points = Math.min(20, q25Strategy + readinessPts + pilotPts);
 
-  // 4. Change management & training: 20 marks
+  // Q26 — Change, training & SOP transformation (10 marks)
   const filledChange = Object.values(s.changePlan).filter((v) => v.trim().length >= 8).length;
   const filledTraining = Object.values(s.trainingPlan).filter((v) => v.trim().length >= 8).length;
-  const changePts = Math.round((filledChange / 7) * 8);
-  const trainPts = Math.round((filledTraining / 6) * 8);
-  const scenarioPts = s.trainingScenarioChoice === PHASE6_TRAINING_SCENARIO.correct ? 4 : 0;
-  const changeAndTrainingPoints = Math.min(20, changePts + trainPts + scenarioPts);
+  const q26Points = Math.min(
+    10,
+    Math.round((filledChange / 7) * 5) + Math.round((filledTraining / 6) * 5)
+  );
 
-  // 5. Incident management & decisions: 20 marks
-  let decPts = 0;
-  for (const d of PHASE6_DECISIONS) {
-    const a = s.decisionAnswers[d.id];
-    if (a?.isCorrectLatest) decPts += d.points;
-  }
+  // Q27 — Incident & controlled pilot authorization package (8 marks)
   const incFields = [
     s.incidentReport.description,
     s.incidentReport.detectionMethod,
@@ -248,25 +287,41 @@ export function computePhase6Totals(s: NorthstarPhase6State) {
     s.incidentReport.retestRequirements,
     s.incidentReport.preventionMeasures,
   ].filter((v) => v.trim().length >= 6).length;
-  const incPts =
-    Math.round((incFields / 8) * 8) +
-    (s.incidentReport.severity ? 1 : 0) +
-    (s.incidentReport.operationalAction ? 1 : 0);
-  const incidentAndDecisionPoints = Math.min(20, decPts + incPts);
+  const q27Points = Math.min(
+    8,
+    Math.round((incFields / 8) * 6) +
+      (s.incidentReport.severity ? 1 : 0) +
+      (s.incidentReport.operationalAction ? 1 : 0)
+  );
 
   const provisionalTotal = Math.min(
     100,
-    mcqPoints + strategyPoints + readinessAndPilotPoints + changeAndTrainingPoints + incidentAndDecisionPoints
+    deployJudgmentPoints +
+      deployStrategyMcqPoints +
+      readinessMcqPoints +
+      changeTrainingMcqPoints +
+      incidentMcqPoints +
+      q25Points +
+      q26Points +
+      q27Points
   );
-  const instructorBonus = s.instructorReviewed && s.phase6Outcome === 'Approved for controlled pilot' ? 0 : 0;
-  const total = Math.min(100, provisionalTotal + instructorBonus);
+  const total = provisionalTotal;
 
   return {
-    mcqPoints,
-    strategyPoints,
-    readinessAndPilotPoints,
-    changeAndTrainingPoints,
-    incidentAndDecisionPoints,
+    deployJudgmentPoints,
+    deployStrategyMcqPoints,
+    readinessMcqPoints,
+    changeTrainingMcqPoints,
+    incidentMcqPoints,
+    q25Points,
+    q26Points,
+    q27Points,
+    // Compatibility aliases
+    mcqPoints: deployJudgmentPoints,
+    strategyPoints: deployStrategyMcqPoints + q25Strategy,
+    readinessAndPilotPoints: readinessMcqPoints + readinessPts + pilotPts,
+    changeAndTrainingPoints: changeTrainingMcqPoints + q26Points,
+    incidentAndDecisionPoints: incidentMcqPoints + q27Points,
     provisionalTotal,
     total,
     pendingInstructorReview: !s.instructorReviewed,
@@ -391,10 +446,13 @@ export const useNorthstarPhase6Store = create<NorthstarPhase6State>()(
       openDrawer: (drawer) => set({ activeDrawer: drawer }),
       closeDrawer: () => set({ activeDrawer: null }),
       unlockScene: (scene) =>
-        set((s) => ({
-          scene,
-          unlockedScenes: Array.from(new Set([...s.unlockedScenes, scene])) as Phase6Scene[],
-        })),
+        set((s) => {
+          const allowed = computePhase6SequentialUnlockedScenes(s);
+          return {
+            scene: allowed.includes(scene) ? scene : s.scene,
+            unlockedScenes: allowed,
+          };
+        }),
 
       setDeployOption: (opt, justification) =>
         set({ selectedDeployOption: opt, deployJustification: justification }),
@@ -425,7 +483,7 @@ export const useNorthstarPhase6Store = create<NorthstarPhase6State>()(
         const totals = computePhase6Totals(s);
         const r = computeReadinessSummary(s.readinessStates);
         let outcome: Phase6Outcome;
-        if (r.anyBlocked || r.label === 'Not Ready' || totals.strategyPoints < 12 || totals.incidentAndDecisionPoints < 12) {
+        if (r.anyBlocked || r.label === 'Not Ready' || totals.q25Points < 12 || totals.q27Points < 5) {
           outcome = 'Rejected — revisions required';
         } else if (r.criticalBlocked || totals.total < 70 || !s.simulatedPilotRun) {
           outcome = 'Conditional approval';
@@ -476,37 +534,22 @@ export const useNorthstarPhase6Store = create<NorthstarPhase6State>()(
           if (!q) return s;
           const prev = s.mcqAnswers[mcqId];
           const isCorrect = q.correct === option;
-          return {
-            mcqAnswers: {
-              ...s.mcqAnswers,
-              [mcqId]: {
-                selected: option,
-                isCorrectFirstTry: prev ? prev.isCorrectFirstTry : isCorrect,
-                isCorrectLatest: isCorrect,
-                attempts: (prev?.attempts ?? 0) + 1,
-              },
+          const nextAnswers: Record<string, Phase6Attempt> = {
+            ...s.mcqAnswers,
+            [mcqId]: {
+              selected: option,
+              isCorrectFirstTry: prev ? prev.isCorrectFirstTry : isCorrect,
+              isCorrectLatest: isCorrect,
+              attempts: (prev?.attempts ?? 0) + 1,
             },
+          };
+          return {
+            mcqAnswers: nextAnswers,
+            unlockedScenes: computePhase6SequentialUnlockedScenes({ mcqAnswers: nextAnswers }),
           };
         }),
 
-      submitDecision: (decId, option) =>
-        set((s) => {
-          const q = PHASE6_DECISIONS.find((d) => d.id === decId);
-          if (!q) return s;
-          const prev = s.decisionAnswers[decId];
-          const isCorrect = q.correct === option;
-          return {
-            decisionAnswers: {
-              ...s.decisionAnswers,
-              [decId]: {
-                selected: option,
-                isCorrectFirstTry: prev ? prev.isCorrectFirstTry : isCorrect,
-                isCorrectLatest: isCorrect,
-                attempts: (prev?.attempts ?? 0) + 1,
-              },
-            },
-          };
-        }),
+      submitDecision: (_decId, _option) => set((s) => s),
 
       resetPhase6: () =>
         set((s) => ({
@@ -516,6 +559,29 @@ export const useNorthstarPhase6Store = create<NorthstarPhase6State>()(
           phase7Locked: s.phase7Locked,
         })),
     }),
-    { name: 'northstar-3d-phase6-v1', storage: simZustandStorage }
+    {
+      name: 'northstar-3d-phase6-v1',
+      storage: simZustandStorage,
+      version: 2,
+      migrate: (persisted: unknown, version: number) => {
+        const state = (persisted ?? {}) as Record<string, unknown>;
+        if (version < 2) {
+          const rawMcq = (state.mcqAnswers ?? {}) as Record<string, Phase6Attempt>;
+          const validIds = new Set(PHASE6_MCQS.map((m) => m.id));
+          const cleanedMcq: Record<string, Phase6Attempt> = {};
+          for (const [k, v] of Object.entries(rawMcq)) {
+            if (validIds.has(k)) cleanedMcq[k] = v;
+          }
+          return {
+            ...state,
+            mcqAnswers: cleanedMcq,
+            decisionAnswers: {},
+            scene: 1,
+            unlockedScenes: [1],
+          };
+        }
+        return state;
+      },
+    }
   )
 );

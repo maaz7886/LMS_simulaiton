@@ -60,7 +60,7 @@ export function downloadNorthstarPhase4Pdf(state: NorthstarPhase4State, learnerN
   y = 106;
   addLine('1. Phase 4 Scorecard Summary', 12.5, true, [6, 78, 59]);
   addLine(
-    `Total: ${totals.total}/100 (${totals.band}) | MCQs: ${totals.mcqPoints}/20 | Workflow & Autonomy: ${totals.workflowAndRespPoints}/30 | Decisions: ${totals.decisionPoints}/10 | WBS & RACI: ${totals.wbsAndRaciPoints}/20 | Execution Plan: ${totals.executionPlanPoints}/20`
+    `Total: ${totals.total}/100 (${totals.band}) | Part 1 Planning/Eng (Q1–Q9): ${totals.planningEngineeringPoints}/20 | Part 2 To-Be/Resp (Q10–Q18): ${totals.toBeRespMcqPoints}/20 | Part 3 Decisions (Q19–Q24): ${totals.decisionsMcqPoints}/10 | Part 4 WBS/RACI/Sched (Q25–Q30): ${totals.wbsRaciMcqPoints}/12 | Practicals Q31–Q33*: ${totals.practicalPoints}/38 (Q31:${totals.q31Points}/10, Q32:${totals.q32Points}/8, Q33:${totals.q33Points}/20)`
   );
   y += 5;
 

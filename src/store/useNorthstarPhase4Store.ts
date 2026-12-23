@@ -3,7 +3,6 @@ import { persist } from 'zustand/middleware';
 import { simZustandStorage } from './simStorage';
 import {
   PHASE4_AUTONOMY_ACTIVITIES,
-  PHASE4_DECISIONS,
   PHASE4_MCQS,
   PHASE4_RACI_DELIVERABLES,
   PHASE4_WBS_CATEGORIES,
@@ -201,20 +200,37 @@ export function validateWorkflowGraph(
   const hasConnectedCore =
     reachableNodes.length >= 6 && edges.length >= 5 && disconnectedNodes.length === 0;
 
-  // Check if Human Approval is reachable from Conditional Branch
+  // Check if Human Approval is reachable (directly or indirectly) from Conditional Branch
   const humanApprovalNodeIds = new Set(
     reachableNodes.filter((n) => n.type === 'Human Approval').map((n) => n.id)
   );
   const branchNodeIds = new Set(
     reachableNodes.filter((n) => n.type === 'Conditional Branch').map((n) => n.id)
   );
-  const branchConnectsToHuman = edges.some(
-    (e) => branchNodeIds.has(e.fromId) && humanApprovalNodeIds.has(e.toId)
-  );
+  let branchConnectsToHuman = false;
+  if (branchNodeIds.size > 0 && humanApprovalNodeIds.size > 0) {
+    const visitedFromBranch = new Set<string>(branchNodeIds);
+    const bQueue = [...branchNodeIds];
+    while (bQueue.length > 0) {
+      const curr = bQueue.shift()!;
+      if (humanApprovalNodeIds.has(curr)) {
+        branchConnectsToHuman = true;
+        break;
+      }
+      for (const nxt of adj.get(curr) ?? []) {
+        if (!visitedFromBranch.has(nxt)) {
+          visitedFromBranch.add(nxt);
+          bQueue.push(nxt);
+        }
+      }
+    }
+  }
 
-  // Governance bypass check: can Trigger reach Customer Notification without passing through Human Approval?
+  // FIXED: Governance bypass check matches BOTH toolbox label 'Notification' and legacy 'Customer Notification'
+  const isNotificationNode = (type: string) =>
+    type === 'Notification' || type === 'Customer Notification';
   const outputIds = new Set(
-    reachableNodes.filter((n) => n.type === 'Customer Notification').map((n) => n.id)
+    reachableNodes.filter((n) => isNotificationNode(n.type)).map((n) => n.id)
   );
   let hasBypassRisk = false;
   if (startIds.length > 0 && outputIds.size > 0) {
@@ -250,8 +266,8 @@ export function validateWorkflowGraph(
     [
       hasBranch && hasHumanApproval && branchConnectsToHuman && !hasBypassRisk,
       hasBypassRisk
-        ? 'Governance bypass detected: Customer Notification reachable without Human Approval'
-        : 'Conditional Branch routes to Human Approval with no governance bypass path',
+        ? 'Governance bypass detected: Notification reachable without passing through Human Approval'
+        : 'Conditional Branch routes to Human Approval with no governance bypass path to Notification',
     ],
     [hasAuditLog, 'Audit Log records actions and decisions'],
   ];
@@ -473,35 +489,87 @@ export interface NorthstarPhase4State {
   resetPhase4: () => void;
 }
 
+function scorePhase4Attempt(points: number, attempt?: Phase4Attempt): number {
+  if (!attempt?.isCorrectLatest) return 0;
+  if (attempt.isCorrectFirstTry) return points;
+  return points > 1 ? Math.max(1, points - 1) : 1;
+}
+
+export function computePhase4Q31Score(s: NorthstarPhase4State): number {
+  const toBe = Math.min(3, Math.round((computeToBeScore(s.toBeStages) / 8) * 3));
+  const auto = Math.min(3, Math.round((computeAutonomyScore(s.autonomyChoices) / 8) * 3));
+  const wf = validateWorkflowGraph(s.workflowNodes, s.workflowEdges);
+  const wfPts = wf.valid ? 4 : wf.hasBypassRisk ? 0 : Math.min(3, Math.round((wf.score / 14) * 4));
+  return Math.min(10, toBe + auto + wfPts);
+}
+
+export function computePhase4Q32Score(s: NorthstarPhase4State): number {
+  const wbs = Math.min(3, Math.round((computeWbsScore(s.wbsItems) / 10) * 3));
+  const raci = Math.min(3, Math.round((computeRaciScore(s.raciMatrix) / 10) * 3));
+  const tl = s.timelineTasks.length >= 3 ? 2 : s.timelineTasks.length >= 1 ? 1 : 0;
+  return Math.min(8, wbs + raci + tl);
+}
+
+export function computePhase4SequentialUnlockedScenes(s: NorthstarPhase4State): Phase4Scene[] {
+  const unlocked: Phase4Scene[] = [1];
+  const mcqsDoneFor = (scene: number) =>
+    PHASE4_MCQS.filter((m) => m.scene === scene).every((m) => Boolean(s.mcqAnswers[m.id]?.isCorrectLatest));
+
+  if (!(s.confirmedCheckpoints.length >= 4 && mcqsDoneFor(1))) return unlocked;
+  unlocked.push(2);
+
+  if (!mcqsDoneFor(2)) return unlocked;
+  unlocked.push(3);
+
+  if (!mcqsDoneFor(3)) return unlocked;
+  unlocked.push(4);
+
+  const wf = validateWorkflowGraph(s.workflowNodes, s.workflowEdges);
+  if (!(mcqsDoneFor(4) && wf.valid)) return unlocked;
+  unlocked.push(5);
+
+  if (!mcqsDoneFor(5)) return unlocked;
+  unlocked.push(6);
+
+  if (!mcqsDoneFor(6)) return unlocked;
+  unlocked.push(7);
+
+  if (!mcqsDoneFor(7)) return unlocked;
+  unlocked.push(8);
+
+  if (s.planSubmitted && s.planRubric?.approved) unlocked.push(9);
+  return unlocked;
+}
+
 export function computePhase4Totals(s: NorthstarPhase4State) {
-  let mcqPoints = 0;
+  let planningEngineeringPoints = 0;
+  let toBeRespMcqPoints = 0;
+  let decisionsMcqPoints = 0;
+  let wbsRaciMcqPoints = 0;
   for (const m of PHASE4_MCQS) {
-    const a = s.mcqAnswers[m.id];
-    if (a?.isCorrectLatest) {
-      mcqPoints += a.isCorrectFirstTry ? m.points : Math.max(3, m.points - 1);
-    }
+    const pts = scorePhase4Attempt(m.points, s.mcqAnswers[m.id]);
+    if (m.part === 'planning_engineering') planningEngineeringPoints += pts;
+    else if (m.part === 'tobe_responsibility') toBeRespMcqPoints += pts;
+    else if (m.part === 'decisions_risks_acceptance') decisionsMcqPoints += pts;
+    else if (m.part === 'wbs_raci_scheduling') wbsRaciMcqPoints += pts;
   }
+  planningEngineeringPoints = Math.min(20, planningEngineeringPoints);
+  toBeRespMcqPoints = Math.min(20, toBeRespMcqPoints);
+  decisionsMcqPoints = Math.min(10, decisionsMcqPoints);
+  wbsRaciMcqPoints = Math.min(12, wbsRaciMcqPoints);
 
-  const toBePts = computeToBeScore(s.toBeStages);
-  const autoPts = computeAutonomyScore(s.autonomyChoices);
-  const wfPts = validateWorkflowGraph(s.workflowNodes, s.workflowEdges).score;
-  const workflowAndRespPoints = Math.min(30, toBePts + autoPts + wfPts);
-
-  let decisionPoints = 0;
-  for (const d of PHASE4_DECISIONS) {
-    const a = s.decisionAnswers[d.id];
-    if (a?.isCorrectLatest) decisionPoints += d.points;
-  }
-
-  const wbsPoints = computeWbsScore(s.wbsItems);
-  const raciPoints = computeRaciScore(s.raciMatrix);
-  const wbsAndRaciPoints = Math.min(20, wbsPoints + raciPoints);
-
-  const executionPlanPoints = s.planSubmitted && s.planRubric ? s.planRubric.total : 0;
+  const q31Points = computePhase4Q31Score(s); // 10
+  const q32Points = computePhase4Q32Score(s); // 8
+  const q33Points = s.planSubmitted && s.planRubric ? s.planRubric.total : 0; // 20
+  const practicalPoints = Math.min(38, q31Points + q32Points + q33Points);
 
   const total = Math.min(
     100,
-    mcqPoints + workflowAndRespPoints + decisionPoints + wbsAndRaciPoints + executionPlanPoints
+    planningEngineeringPoints +
+      toBeRespMcqPoints +
+      decisionsMcqPoints +
+      wbsRaciMcqPoints +
+      practicalPoints
   );
 
   const band =
@@ -514,11 +582,21 @@ export function computePhase4Totals(s: NorthstarPhase4State) {
           : 'In Progress';
 
   return {
-    mcqPoints,
-    workflowAndRespPoints,
-    decisionPoints,
-    wbsAndRaciPoints,
-    executionPlanPoints,
+    planningEngineeringPoints,
+    toBeRespMcqPoints,
+    decisionsMcqPoints,
+    wbsRaciMcqPoints,
+    q31Points,
+    q32Points,
+    q33Points,
+    practicalPoints,
+    provisional: true,
+    // Compatibility aliases
+    mcqPoints: planningEngineeringPoints,
+    workflowAndRespPoints: toBeRespMcqPoints + q31Points,
+    decisionPoints: decisionsMcqPoints,
+    wbsAndRaciPoints: wbsRaciMcqPoints + q32Points,
+    executionPlanPoints: q33Points,
     total,
     band,
   };
@@ -615,11 +693,16 @@ export const useNorthstarPhase4Store = create<NorthstarPhase4State>()(
       closeDrawer: () => set({ activeDrawer: null }),
 
       toggleCheckpoint: (id) =>
-        set((s) => ({
-          confirmedCheckpoints: s.confirmedCheckpoints.includes(id)
+        set((s) => {
+          const nextCheckpoints = s.confirmedCheckpoints.includes(id)
             ? s.confirmedCheckpoints.filter((x) => x !== id)
-            : [...s.confirmedCheckpoints, id],
-        })),
+            : [...s.confirmedCheckpoints, id];
+          const next = { ...s, confirmedCheckpoints: nextCheckpoints };
+          return {
+            confirmedCheckpoints: nextCheckpoints,
+            unlockedScenes: computePhase4SequentialUnlockedScenes(next),
+          };
+        }),
 
       addToBeStage: (stage) =>
         set((s) => ({ toBeStages: [...s.toBeStages, stage] })),
@@ -682,18 +765,26 @@ export const useNorthstarPhase4Store = create<NorthstarPhase4State>()(
         set((s) => {
           if (!fromId || !toId || fromId === toId) return s;
           if (s.workflowEdges.some((e) => e.fromId === fromId && e.toId === toId)) return s;
+          const nextEdges = [
+            ...s.workflowEdges,
+            { id: `ed_${Date.now()}_${Math.random()}`, fromId, toId, conditionLabel },
+          ];
+          const next = { ...s, workflowEdges: nextEdges };
           return {
-            workflowEdges: [
-              ...s.workflowEdges,
-              { id: `ed_${Date.now()}_${Math.random()}`, fromId, toId, conditionLabel },
-            ],
+            workflowEdges: nextEdges,
+            unlockedScenes: computePhase4SequentialUnlockedScenes(next),
           };
         }),
 
       removeWorkflowEdge: (edgeId) =>
-        set((s) => ({
-          workflowEdges: s.workflowEdges.filter((e) => e.id !== edgeId),
-        })),
+        set((s) => {
+          const nextEdges = s.workflowEdges.filter((e) => e.id !== edgeId);
+          const next = { ...s, workflowEdges: nextEdges };
+          return {
+            workflowEdges: nextEdges,
+            unlockedScenes: computePhase4SequentialUnlockedScenes(next),
+          };
+        }),
 
       updateAiInstruction: (patch) =>
         set((s) => ({
@@ -811,41 +902,24 @@ export const useNorthstarPhase4Store = create<NorthstarPhase4State>()(
               isCorrectLatest: isCorrect,
             },
           };
-          const unlocked = new Set<Phase4Scene>(s.unlockedScenes);
-          if (nextAnswers.p4_mcq1?.isCorrectLatest) unlocked.add(2);
-          if (nextAnswers.p4_mcq2?.isCorrectLatest) unlocked.add(5);
-          if (nextAnswers.p4_mcq3?.isCorrectLatest) unlocked.add(6);
-          if (nextAnswers.p4_mcq4?.isCorrectLatest && s.decisionAnswers.p4_dec2?.isCorrectLatest) unlocked.add(8);
-          return { mcqAnswers: nextAnswers, unlockedScenes: Array.from(unlocked) };
+          const next = { ...s, mcqAnswers: nextAnswers };
+          return {
+            mcqAnswers: nextAnswers,
+            unlockedScenes: computePhase4SequentialUnlockedScenes(next),
+          };
         }),
 
-      submitDecision: (decId, option, justification) =>
-        set((s) => {
-          const d = PHASE4_DECISIONS.find((x) => x.id === decId);
-          if (!d) return s;
-          const prev = s.decisionAnswers[decId];
-          const isCorrect = d.correct === option;
-          const nextDec: Record<string, Phase4Attempt> = {
-            ...s.decisionAnswers,
-            [decId]: {
-              firstAttempt: prev?.firstAttempt ?? option,
-              latestAttempt: option,
-              isCorrectFirstTry: prev ? prev.isCorrectFirstTry : isCorrect,
-              isCorrectLatest: isCorrect,
-              justification: justification ?? prev?.justification,
-            },
-          };
-          const unlocked = new Set<Phase4Scene>(s.unlockedScenes);
-          if (nextDec.p4_dec1?.isCorrectLatest) unlocked.add(4);
-          if (s.mcqAnswers.p4_mcq4?.isCorrectLatest && nextDec.p4_dec2?.isCorrectLatest) unlocked.add(8);
-          return { decisionAnswers: nextDec, unlockedScenes: Array.from(unlocked) };
-        }),
+      submitDecision: (_decId, _option, _justification) =>
+        set((s) => s),
 
       unlockScene: (scene) =>
-        set((s) => ({
-          scene,
-          unlockedScenes: Array.from(new Set([...s.unlockedScenes, scene])) as Phase4Scene[],
-        })),
+        set((s) => {
+          const allowed = computePhase4SequentialUnlockedScenes(s);
+          return {
+            scene: allowed.includes(scene) ? scene : s.scene,
+            unlockedScenes: allowed,
+          };
+        }),
 
       resetPhase4: () =>
         set((s) => ({
@@ -858,9 +932,26 @@ export const useNorthstarPhase4Store = create<NorthstarPhase4State>()(
     {
       name: 'northstar-3d-phase4-v1',
       storage: simZustandStorage,
-      version: 2,
-      migrate: (persisted: unknown) => {
+      version: 3,
+      migrate: (persisted: unknown, version: number) => {
         const state = (persisted ?? {}) as Record<string, unknown>;
+        if (version < 3) {
+          const rawMcq = (state.mcqAnswers ?? {}) as Record<string, Phase4Attempt>;
+          const validIds = new Set(PHASE4_MCQS.map((m) => m.id));
+          const cleanedMcq: Record<string, Phase4Attempt> = {};
+          for (const [k, v] of Object.entries(rawMcq)) {
+            if (validIds.has(k)) cleanedMcq[k] = v;
+          }
+          return {
+            ...state,
+            mcqAnswers: cleanedMcq,
+            decisionAnswers: {},
+            scene: 1,
+            unlockedScenes: [1],
+            phase4Locked: false,
+            phase5Locked: false,
+          };
+        }
         return { ...state, phase4Locked: false, phase5Locked: false };
       },
     }

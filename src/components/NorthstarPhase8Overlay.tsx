@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Award,
@@ -19,6 +19,8 @@ import {
   PHASE8_DEFENSE_QUESTIONS,
   PHASE8_EXEC_SLIDES,
   PHASE8_HANDOVER_ITEMS,
+  PHASE8_MCQS,
+  Phase8McqOptionKey,
 } from '../data/northstarPhase8Data';
 import {
   AcceptanceStatus,
@@ -33,6 +35,65 @@ import {
   downloadNorthstarPhase8Pdf,
 } from '../utils/northstarPhase8Pdf';
 
+const Phase8McqBlock: React.FC<{ q: (typeof PHASE8_MCQS)[number] }> = ({ q }) => {
+  const ans = useNorthstarPhase8Store((s) => s.mcqAnswers?.[q.id]);
+  const submitMcq = useNorthstarPhase8Store((s) => s.submitMcq);
+  const picked = ans?.selected;
+  const ok = ans?.isCorrectLatest;
+  const retryCredit = q.points > 1 ? Math.max(1, q.points - 1) : 1;
+
+  return (
+    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0F766E]">
+          {q.title} · {q.certification} · {q.points} pts
+        </span>
+        {ans && (
+          <span
+            className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+              ok ? 'bg-emerald-100 text-[#064E3B]' : 'bg-amber-100 text-amber-900'
+            }`}
+          >
+            {ok ? `+${ans.isCorrectFirstTry ? q.points : retryCredit} pts` : 'Revise'}
+          </span>
+        )}
+      </div>
+      <p className="text-xs font-bold text-slate-900">
+        {q.speaker}: “{q.prompt}”
+      </p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+        {(['A', 'B', 'C', 'D'] as Phase8McqOptionKey[]).map((key) => {
+          const isSel = picked === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => submitMcq(q.id, key)}
+              className={`text-left p-2.5 rounded-lg border text-xs flex items-start gap-2 cursor-pointer ${
+                isSel
+                  ? ok
+                    ? 'bg-emerald-50 border-[#064E3B] text-[#064E3B] font-semibold'
+                    : 'bg-amber-50 border-amber-400 text-amber-950 font-semibold'
+                  : 'bg-white border-slate-200 hover:border-[#0F766E] text-slate-800'
+              }`}
+            >
+              <span className="w-4 h-4 rounded bg-slate-100 text-[10px] font-bold flex items-center justify-center shrink-0">
+                {key}
+              </span>
+              <span>{q.options[key]}</span>
+            </button>
+          );
+        })}
+      </div>
+      {ans && picked && (
+        <p className={`text-[11px] font-medium ${ok ? 'text-[#064E3B]' : 'text-amber-800'}`}>
+          {ok ? q.correctFeedback : q.optionExplanations[picked]}
+        </p>
+      )}
+    </div>
+  );
+};
+
 export const NorthstarPhase8Overlay: React.FC = () => {
   const activeProject = useSimulationStore((s) => s.activeProject);
   const learnerName = useSimulationStore((s) => s.playerCustomization.displayName) || 'PM Learner';
@@ -44,6 +105,40 @@ export const NorthstarPhase8Overlay: React.FC = () => {
 
   const [newNote, setNewNote] = useState('');
   const [copiedLms, setCopiedLms] = useState(false);
+  const [pillTopOffset, setPillTopOffset] = useState(124);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || activeProject !== 'northstar' || !p8.phase8Active) return;
+    const measureHud = () => {
+      const topBar = document.querySelector('[data-hud-top-bar]');
+      const obj = document.querySelector('[data-testid="hud-current-objective"]');
+      let maxBottom = 0;
+      if (topBar) maxBottom = Math.max(maxBottom, topBar.getBoundingClientRect().bottom);
+      if (obj) maxBottom = Math.max(maxBottom, obj.getBoundingClientRect().bottom);
+      setPillTopOffset(maxBottom > 0 ? Math.ceil(maxBottom + 12) : 124);
+    };
+    measureHud();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measureHud) : null;
+    const topBar = document.querySelector('[data-hud-top-bar]');
+    const obj = document.querySelector('[data-testid="hud-current-objective"]');
+    if (ro && topBar) ro.observe(topBar);
+    if (ro && obj) ro.observe(obj);
+    window.addEventListener('resize', measureHud);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measureHud);
+    };
+  }, [activeProject, p8.phase8Active, p8.scene]);
+
+  const s2Mcqs = PHASE8_MCQS.filter((m) => m.scene === 2);
+  const s3Mcqs = PHASE8_MCQS.filter((m) => m.scene === 3);
+  const s4Mcqs = PHASE8_MCQS.filter((m) => m.scene === 4);
+  const s5Mcqs = PHASE8_MCQS.filter((m) => m.scene === 5);
+  const s6Mcqs = PHASE8_MCQS.filter((m) => m.scene === 6);
+  const s7Mcqs = PHASE8_MCQS.filter((m) => m.scene === 7);
+  const s8Mcqs = PHASE8_MCQS.filter((m) => m.scene === 8);
+  const allMcqsDone = (list: typeof PHASE8_MCQS) =>
+    list.every((m) => Boolean(p8.mcqAnswers?.[m.id]?.isCorrectLatest));
 
   if (activeProject !== 'northstar' || !p8.phase8Active) return null;
 
@@ -106,7 +201,11 @@ export const NorthstarPhase8Overlay: React.FC = () => {
       )}
 
       {/* Top-Center Phase 8 Pill */}
-      <div className="fixed top-16 sm:top-[68px] left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-4xl flex flex-wrap items-center justify-center gap-2 bg-white/95 backdrop-blur-md border border-[#064E3B]/20 shadow-lg rounded-2xl px-3 py-1.5">
+      <div
+        data-testid="phase8-action-pill"
+        style={{ top: `${pillTopOffset}px` }}
+        className="fixed left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-4xl flex flex-wrap items-center justify-center gap-2 bg-white/95 backdrop-blur-md border border-[#064E3B]/20 shadow-lg rounded-2xl px-3 py-1.5"
+      >
         {p8.practiceMode && (
           <span className="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-extrabold uppercase tracking-wider">
             Practice Mode (Not Graded Completion)
@@ -232,16 +331,17 @@ export const NorthstarPhase8Overlay: React.FC = () => {
                       </div>
                     );
                   })}
+                  <div className="space-y-2.5">{s2Mcqs.map((q) => <Phase8McqBlock key={q.id} q={q} />)}</div>
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      disabled={PHASE8_BENEFITS_OBJECTIVES.some((b) => !p8.benefitRatings[b.id]?.status)}
+                      disabled={PHASE8_BENEFITS_OBJECTIVES.some((b) => !p8.benefitRatings[b.id]?.status) || !allMcqsDone(s2Mcqs)}
                       onClick={() => {
                         p8.unlockScene(3);
                         p8.openDrawer('project_acceptance');
                       }}
                       className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        PHASE8_BENEFITS_OBJECTIVES.every((b) => p8.benefitRatings[b.id]?.status)
+                        PHASE8_BENEFITS_OBJECTIVES.every((b) => p8.benefitRatings[b.id]?.status) && allMcqsDone(s2Mcqs)
                           ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
                           : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                       }`}
@@ -298,16 +398,17 @@ export const NorthstarPhase8Overlay: React.FC = () => {
                       </div>
                     );
                   })}
+                  <div className="space-y-2.5">{s3Mcqs.map((q) => <Phase8McqBlock key={q.id} q={q} />)}</div>
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      disabled={PHASE8_ACCEPTANCE_ITEMS.some((a) => !p8.acceptanceMatrix[a.id]?.status)}
+                      disabled={PHASE8_ACCEPTANCE_ITEMS.some((a) => !p8.acceptanceMatrix[a.id]?.status) || !allMcqsDone(s3Mcqs)}
                       onClick={() => {
                         p8.unlockScene(4);
                         p8.openDrawer('op_handover');
                       }}
                       className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        PHASE8_ACCEPTANCE_ITEMS.every((a) => p8.acceptanceMatrix[a.id]?.status)
+                        PHASE8_ACCEPTANCE_ITEMS.every((a) => p8.acceptanceMatrix[a.id]?.status) && allMcqsDone(s3Mcqs)
                           ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
                           : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                       }`}
@@ -350,16 +451,17 @@ export const NorthstarPhase8Overlay: React.FC = () => {
                       );
                     })}
                   </div>
+                  <div className="space-y-2.5">{s4Mcqs.map((q) => <Phase8McqBlock key={q.id} q={q} />)}</div>
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      disabled={totals.handoverPoints < 12}
+                      disabled={totals.handoverPoints < 12 || !allMcqsDone(s4Mcqs)}
                       onClick={() => {
                         p8.unlockScene(5);
                         p8.openDrawer('retrospective');
                       }}
                       className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        totals.handoverPoints >= 12
+                        totals.handoverPoints >= 12 && allMcqsDone(s4Mcqs)
                           ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
                           : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                       }`}
@@ -398,16 +500,17 @@ export const NorthstarPhase8Overlay: React.FC = () => {
                       </div>
                     ))}
                   </div>
+                  <div className="space-y-2.5">{s5Mcqs.map((q) => <Phase8McqBlock key={q.id} q={q} />)}</div>
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      disabled={totals.retrospectivePoints < 10}
+                      disabled={totals.retrospectivePoints < 10 || !allMcqsDone(s5Mcqs)}
                       onClick={() => {
                         p8.unlockScene(6);
                         p8.openDrawer('commercial_review');
                       }}
                       className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        totals.retrospectivePoints >= 10
+                        totals.retrospectivePoints >= 10 && allMcqsDone(s5Mcqs)
                           ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
                           : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                       }`}
@@ -451,16 +554,17 @@ export const NorthstarPhase8Overlay: React.FC = () => {
                     placeholder="Justify your recommended commercial structure for Northstar Bank × Sahyadri Tech (min 15 chars)..."
                     className="w-full rounded-lg border border-slate-200 p-2"
                   />
+                  <div className="space-y-2.5">{s6Mcqs.map((q) => <Phase8McqBlock key={q.id} q={q} />)}</div>
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      disabled={totals.commercialPoints < 15}
+                      disabled={totals.commercialPoints < 10 || !allMcqsDone(s6Mcqs)}
                       onClick={() => {
                         p8.unlockScene(7);
                         p8.openDrawer('exec_presentation');
                       }}
                       className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        totals.commercialPoints >= 15
+                        totals.commercialPoints >= 10 && allMcqsDone(s6Mcqs)
                           ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
                           : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                       }`}
@@ -502,16 +606,17 @@ export const NorthstarPhase8Overlay: React.FC = () => {
                       </div>
                     ))}
                   </div>
+                  <div className="space-y-2.5">{s7Mcqs.map((q) => <Phase8McqBlock key={q.id} q={q} />)}</div>
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      disabled={totals.presentationPoints < 14}
+                      disabled={totals.presentationPoints < 12 || !allMcqsDone(s7Mcqs)}
                       onClick={() => {
                         p8.unlockScene(8);
                         p8.openDrawer('competency_dashboard');
                       }}
                       className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        totals.presentationPoints >= 14
+                        totals.presentationPoints >= 12 && allMcqsDone(s7Mcqs)
                           ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
                           : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                       }`}
@@ -548,14 +653,20 @@ export const NorthstarPhase8Overlay: React.FC = () => {
                       );
                     })}
                   </div>
+                  <div className="space-y-2.5">{s8Mcqs.map((q) => <Phase8McqBlock key={q.id} q={q} />)}</div>
                   <div className="flex justify-end">
                     <button
                       type="button"
+                      disabled={!allMcqsDone(s8Mcqs)}
                       onClick={() => {
                         p8.unlockScene(9);
                         p8.openDrawer('final_completion');
                       }}
-                      className="px-5 py-2 rounded-xl bg-[#FFD43B] text-slate-900 font-bold flex items-center gap-1.5 cursor-pointer"
+                      className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
+                        allMcqsDone(s8Mcqs)
+                          ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
+                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                      }`}
                     >
                       Final Project Completion &amp; Capstone (Scene 09)
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -575,8 +686,10 @@ export const NorthstarPhase8Overlay: React.FC = () => {
                       </p>
                     </div>
                     <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-600">Achievement Band</span>
-                      <p className="font-bold text-sm">{finalAssessment.band}</p>
+                      <span className="text-slate-600">Run Mode</span>
+                      <p className="font-bold text-sm uppercase">
+                        {finalAssessment.lmsPayload.run_mode} ({finalAssessment.band})
+                      </p>
                     </div>
                     <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
                       <span className="text-slate-600">Verified vs Provisional</span>
@@ -586,6 +699,12 @@ export const NorthstarPhase8Overlay: React.FC = () => {
                       <span className="text-slate-600">Closure Status</span>
                       <p className="font-bold text-sm">{p8.completionOutcome}</p>
                     </div>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span className="text-slate-500">MCQs (Q1–Q24)</span><p className="font-bold text-sm">{totals.mcqTotal}/44</p></div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span className="text-slate-500">Q25 Handover*</span><p className="font-bold text-sm">{totals.q25Points}/24</p></div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span className="text-slate-500">Q26 Retro/Comm*</span><p className="font-bold text-sm">{totals.q26Points}/14</p></div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span className="text-slate-500">Q27 Exec/Portf*</span><p className="font-bold text-sm">{totals.q27Points}/18</p></div>
                   </div>
 
                   {finalAssessment.pendingAssessments.length > 0 && (

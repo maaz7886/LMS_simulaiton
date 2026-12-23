@@ -186,55 +186,96 @@ export function computePhase7EvalMetrics(assessments: Record<string, { verdict: 
   return { totalCases, evaluated, matches, mismatches, accuracyPct };
 }
 
-export function computePhase7Totals(s: NorthstarPhase7State) {
-  // 1. Concepts & MCQs: 20 marks
-  let mcqPoints = 0;
-  for (const m of PHASE7_MCQS) {
-    const a = s.mcqAnswers[m.id];
-    if (a?.isCorrectLatest) {
-      mcqPoints += a.isCorrectFirstTry ? m.points : Math.max(3, m.points - 1);
-    }
-  }
+function scorePhase7Attempt(points: number, attempt?: Phase7Attempt): number {
+  if (!attempt?.isCorrectLatest) return 0;
+  if (attempt.isCorrectFirstTry) return points;
+  return points > 1 ? Math.max(1, points - 1) : 1;
+}
 
-  // 2. Performance analysis: 20 marks (metric categorization 10 + log investigation 10)
+export function computePhase7SequentialUnlockedScenes(s: {
+  mcqAnswers: Record<string, Phase7Attempt>;
+}): Phase7Scene[] {
+  const unlocked: Phase7Scene[] = [1, 2];
+  const mcqsDoneFor = (scene: number) =>
+    PHASE7_MCQS.filter((m) => m.scene === scene).every((m) => Boolean(s.mcqAnswers[m.id]?.isCorrectLatest));
+
+  if (!mcqsDoneFor(2)) return unlocked;
+  unlocked.push(3);
+
+  if (!mcqsDoneFor(3)) return unlocked;
+  unlocked.push(4);
+
+  if (!mcqsDoneFor(4)) return unlocked;
+  unlocked.push(5);
+
+  if (!mcqsDoneFor(5)) return unlocked;
+  unlocked.push(6);
+
+  if (!mcqsDoneFor(6)) return unlocked;
+  unlocked.push(7);
+
+  if (!mcqsDoneFor(7)) return unlocked;
+  unlocked.push(8);
+
+  if (!mcqsDoneFor(8)) return unlocked;
+  unlocked.push(9);
+
+  return unlocked;
+}
+
+export function computePhase7Totals(s: NorthstarPhase7State) {
+  let metricLiteracyPoints = 0;
+  let perfObservabilityMcqPoints = 0;
+  let modelEvalMcqPoints = 0;
+  let unitEconMcqPoints = 0;
+  let optimizationMcqPoints = 0;
+  for (const m of PHASE7_MCQS) {
+    const pts = scorePhase7Attempt(m.points, s.mcqAnswers[m.id]);
+    if (m.part === 'metric_literacy') metricLiteracyPoints += pts;
+    else if (m.part === 'perf_observability') perfObservabilityMcqPoints += pts;
+    else if (m.part === 'model_eval') modelEvalMcqPoints += pts;
+    else if (m.part === 'unit_economics') unitEconMcqPoints += pts;
+    else if (m.part === 'optimization_decisions') optimizationMcqPoints += pts;
+  }
+  metricLiteracyPoints = Math.min(20, metricLiteracyPoints);
+  perfObservabilityMcqPoints = Math.min(10, perfObservabilityMcqPoints);
+  modelEvalMcqPoints = Math.min(10, modelEvalMcqPoints);
+  unitEconMcqPoints = Math.min(10, unitEconMcqPoints);
+  optimizationMcqPoints = Math.min(10, optimizationMcqPoints);
+
+  // Q26 — Performance metrics + EXE-901..906 logs + 30-case evaluation (20 marks)
   const correctCats = PHASE7_CATEGORIZABLE_METRICS.filter(
     (m) => s.metricCategories[m.id] === m.correct
   ).length;
-  const catPts = Math.round((correctCats / PHASE7_CATEGORIZABLE_METRICS.length) * 10);
-  const logPts =
-    Math.min(6, s.investigatedLogIds.length * 2) + (s.logInvestigationNote.trim().length >= 15 ? 4 : 0);
-  const perfAnalysisPoints = Math.min(20, catPts + logPts);
-
-  // 3. AI evaluation: 20 marks (computed ONLY from actual executed learner evaluations on the 30 cases)
+  const catPts = Math.round((correctCats / PHASE7_CATEGORIZABLE_METRICS.length) * 5);
+  const logPts = Math.min(3, Math.round((s.investigatedLogIds.length / 6) * 3)) + (s.logInvestigationNote.trim().length >= 15 ? 2 : 0);
   const evalSummary = computePhase7EvalMetrics(s.evalAssessments);
   const withNotes = PHASE7_EVAL_DATASET.filter(
     (c) => Boolean(s.evalAssessments[c.id]?.verdict) && (s.evalAssessments[c.id]?.note.trim().length ?? 0) >= 4
   ).length;
-  const evalPoints = Math.min(
-    20,
-    Math.round((evalSummary.evaluated / evalSummary.totalCases) * 14) + Math.min(6, Math.round((withNotes / 10) * 6))
-  );
+  const evalPts =
+    Math.min(7, Math.round((evalSummary.evaluated / evalSummary.totalCases) * 7)) +
+    Math.min(3, Math.round((withNotes / 5) * 3));
+  const q26Points = Math.min(20, catPts + logPts + evalPts);
 
-  // 4. Economics & business value: 20 marks (0 pts on untouched defaults)
+  // Q27 — Unit economics & business value (10 marks; 0 pts on untouched defaults)
   const econ = computePhase7Economics(s.econInputs);
   const econHasInputs = s.econModified && s.econInputs.monthlyVolume > 0 && s.econInputs.oneTimeImplementationCost > 0;
   const econNoteValid = s.econInputs.capacityVsCashNote.trim().length >= 15;
-  const economicsPoints = Math.min(
-    20,
-    (econHasInputs && Number.isFinite(econ.costPerComplaint) ? 12 : 0) + (econNoteValid ? 8 : 0)
+  const q27Points = Math.min(
+    10,
+    (econHasInputs && Number.isFinite(econ.costPerComplaint) ? 6 : 0) + (econNoteValid ? 4 : 0)
   );
 
-  // 5. Optimization & managerial decisions: 20 marks
+  // Q28 — Backlog, controlled experiment & stakeholder report (10 marks)
   const safetyChosen = s.selectedBacklogIds.filter((id) =>
     PHASE7_BACKLOG_ITEMS.find((b) => b.id === id && b.safetyCritical)
   ).length;
   const backlogPts =
-    Math.min(4, safetyChosen) +
-    (s.selectedBacklogIds.length >= 3 ? 2 : 0) +
-    (s.backlogJustification.trim().length >= 12 ? 2 : 0);
+    Math.min(2, Math.floor(safetyChosen / 2)) + (s.backlogJustification.trim().length >= 12 ? 1 : 0);
   const expCfg = PHASE7_EXPERIMENT_CONFIGS.find((c) => c.id === s.selectedExperimentConfig);
   const expFields = Object.values(s.experimentDesign).filter((v) => v.trim().length >= 6).length;
-  const expPts = (expCfg?.governanceCompliant ? 2 : 0) + Math.round((expFields / 8) * 4);
+  const expPts = (expCfg?.governanceCompliant ? 2 : 0) + Math.round((expFields / 8) * 2);
   const commFields = [
     s.stakeholderComm.whatImproved,
     s.stakeholderComm.targetsMissed,
@@ -244,21 +285,37 @@ export function computePhase7Totals(s: NorthstarPhase7State) {
     s.stakeholderComm.requiredResources,
   ].filter((v) => v.trim().length >= 6).length;
   const commPts =
-    Math.round((commFields / 6) * 4) +
-    (s.stakeholderComm.expandPilotDecision === 'Hold & Optimize First' ? 2 : 0);
-  const optimizationPoints = Math.min(20, backlogPts + expPts + commPts);
+    Math.round((commFields / 6) * 2) +
+    (s.stakeholderComm.expandPilotDecision === 'Hold & Optimize First' ? 1 : 0);
+  const q28Points = Math.min(10, backlogPts + expPts + commPts);
 
   const total = Math.min(
     100,
-    mcqPoints + perfAnalysisPoints + evalPoints + economicsPoints + optimizationPoints
+    metricLiteracyPoints +
+      perfObservabilityMcqPoints +
+      modelEvalMcqPoints +
+      unitEconMcqPoints +
+      optimizationMcqPoints +
+      q26Points +
+      q27Points +
+      q28Points
   );
 
   return {
-    mcqPoints,
-    perfAnalysisPoints,
-    evalPoints,
-    economicsPoints,
-    optimizationPoints,
+    metricLiteracyPoints,
+    perfObservabilityMcqPoints,
+    modelEvalMcqPoints,
+    unitEconMcqPoints,
+    optimizationMcqPoints,
+    q26Points,
+    q27Points,
+    q28Points,
+    // Compatibility aliases
+    mcqPoints: metricLiteracyPoints,
+    perfAnalysisPoints: perfObservabilityMcqPoints + catPts + logPts,
+    evalPoints: modelEvalMcqPoints + evalPts,
+    economicsPoints: unitEconMcqPoints + q27Points,
+    optimizationPoints: optimizationMcqPoints + q28Points,
     total,
   };
 }
@@ -353,10 +410,13 @@ export const useNorthstarPhase7Store = create<NorthstarPhase7State>()(
       openDrawer: (drawer) => set({ activeDrawer: drawer }),
       closeDrawer: () => set({ activeDrawer: null }),
       unlockScene: (scene) =>
-        set((s) => ({
-          scene,
-          unlockedScenes: Array.from(new Set([...s.unlockedScenes, scene])) as Phase7Scene[],
-        })),
+        set((s) => {
+          const allowed = computePhase7SequentialUnlockedScenes(s);
+          return {
+            scene: allowed.includes(scene) ? scene : s.scene,
+            unlockedScenes: allowed,
+          };
+        }),
 
       setMetricCategory: (metricId, cat) =>
         set((s) => ({ metricCategories: { ...s.metricCategories, [metricId]: cat } })),
@@ -439,16 +499,18 @@ export const useNorthstarPhase7Store = create<NorthstarPhase7State>()(
           if (!q) return s;
           const prev = s.mcqAnswers[mcqId];
           const isCorrect = q.correct === option;
-          return {
-            mcqAnswers: {
-              ...s.mcqAnswers,
-              [mcqId]: {
-                selected: option,
-                isCorrectFirstTry: prev ? prev.isCorrectFirstTry : isCorrect,
-                isCorrectLatest: isCorrect,
-                attempts: (prev?.attempts ?? 0) + 1,
-              },
+          const nextAnswers: Record<string, Phase7Attempt> = {
+            ...s.mcqAnswers,
+            [mcqId]: {
+              selected: option,
+              isCorrectFirstTry: prev ? prev.isCorrectFirstTry : isCorrect,
+              isCorrectLatest: isCorrect,
+              attempts: (prev?.attempts ?? 0) + 1,
             },
+          };
+          return {
+            mcqAnswers: nextAnswers,
+            unlockedScenes: computePhase7SequentialUnlockedScenes({ mcqAnswers: nextAnswers }),
           };
         }),
 
@@ -460,6 +522,23 @@ export const useNorthstarPhase7Store = create<NorthstarPhase7State>()(
           phase8Locked: s.phase8Locked,
         })),
     }),
-    { name: 'northstar-3d-phase7-v1', storage: simZustandStorage }
+    {
+      name: 'northstar-3d-phase7-v1',
+      storage: simZustandStorage,
+      version: 2,
+      migrate: (persisted: unknown, version: number) => {
+        const state = (persisted ?? {}) as Record<string, unknown>;
+        if (version < 2) {
+          const rawMcq = (state.mcqAnswers ?? {}) as Record<string, Phase7Attempt>;
+          const validIds = new Set(PHASE7_MCQS.map((m) => m.id));
+          const cleanedMcq: Record<string, Phase7Attempt> = {};
+          for (const [k, v] of Object.entries(rawMcq)) {
+            if (validIds.has(k)) cleanedMcq[k] = v;
+          }
+          return { ...state, mcqAnswers: cleanedMcq, scene: 1, unlockedScenes: [1] };
+        }
+        return state;
+      },
+    }
   )
 );

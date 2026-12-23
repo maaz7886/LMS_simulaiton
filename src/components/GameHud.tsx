@@ -46,13 +46,14 @@ import { useNorthstarPhase5Store } from '../store/useNorthstarPhase5Store';
 import { useNorthstarPhase6Store, computePhase6Totals } from '../store/useNorthstarPhase6Store';
 import { useNorthstarPhase7Store, computePhase7Totals } from '../store/useNorthstarPhase7Store';
 import { useNorthstarPhase8Store, computePhase8Totals } from '../store/useNorthstarPhase8Store';
-import { PHASE6_MCQS, PHASE6_DECISIONS } from '../data/northstarPhase6Data';
+import { PHASE6_MCQS } from '../data/northstarPhase6Data';
 import { PHASE7_MCQS } from '../data/northstarPhase7Data';
+import { PHASE8_MCQS } from '../data/northstarPhase8Data';
 import { PHASE1_DECISIONS, PHASE1_MCQS, PHASE1_SHORT_ANSWERS } from '../data/northstarPhase1Data';
 import { PHASE2_DECISIONS, PHASE2_MCQS, PHASE2_STAKEHOLDERS } from '../data/northstarPhase2Data';
 import { PHASE3_DECISIONS, PHASE3_MCQS } from '../data/northstarPhase3Data';
-import { PHASE4_DECISIONS, PHASE4_MCQS } from '../data/northstarPhase4Data';
-import { PHASE5_DECISIONS, PHASE5_MCQS } from '../data/northstarPhase5Data';
+import { PHASE4_MCQS } from '../data/northstarPhase4Data';
+import { PHASE5_MCQS } from '../data/northstarPhase5Data';
 import { CHARACTERS } from '../company-data/officeLayout';
 import { NORTHSTAR_CHARACTERS } from '../company-data/northstarLayout';
 import { officeAudio } from '../audio/officeAudio';
@@ -496,28 +497,15 @@ export const GameHud: React.FC<{
       : []),
     ...PHASE4_MCQS.filter((m) => Boolean(p4Full.mcqAnswers[m.id]?.latestAttempt)).map((m) => {
       const a = p4Full.mcqAnswers[m.id];
+      const earned = a.isCorrectFirstTry ? m.points : m.points > 1 ? Math.max(1, m.points - 1) : 1;
       return {
         id: `p4_${m.id}`,
         phase: 'Phase 4',
         certification: m.competencyLabel.split(' · ')[0] || 'AI-Native Project Management',
         type: 'decision' as const,
         choiceLabel: `${m.title}: Option ${a.latestAttempt}`,
-        impactSummary: a.isCorrectLatest
-          ? `Aligned (+${a.isCorrectFirstTry ? m.points : Math.max(3, m.points - 1)} pts)`
-          : 'Needs revision',
+        impactSummary: a.isCorrectLatest ? `Aligned (+${earned} pts)` : 'Needs revision',
         timestamp: `Scene 0${m.scene}`,
-      };
-    }),
-    ...PHASE4_DECISIONS.filter((d) => Boolean(p4Full.decisionAnswers[d.id]?.latestAttempt)).map((d) => {
-      const a = p4Full.decisionAnswers[d.id];
-      return {
-        id: `p4_${d.id}`,
-        phase: 'Phase 4',
-        certification: 'AI-Native Project Management',
-        type: 'decision' as const,
-        choiceLabel: `${d.title}: Option ${a.latestAttempt}`,
-        impactSummary: a.isCorrectLatest ? `Aligned (+${d.points} pts)` : 'Review rationale',
-        timestamp: `Scene 0${d.scene}`,
       };
     }),
     ...(p4Full.planSubmitted && p4Full.planRubric
@@ -527,34 +515,23 @@ export const GameHud: React.FC<{
             phase: 'Phase 4',
             certification: 'AI-Native Project Management',
             type: 'decision' as const,
-            choiceLabel: `Execution Plan: ${p4Full.executionPlan.approvalStatus}`,
-            impactSummary: `Rubric Score: ${p4Full.planRubric.total}/20 pts`,
+            choiceLabel: `Execution Plan (Q33): ${p4Full.executionPlan.approvalStatus}`,
+            impactSummary: `Rubric Score: ${p4Full.planRubric.total}/20 pts (provisional)`,
             timestamp: 'Scene 09',
           },
         ]
       : []),
     ...PHASE5_MCQS.filter((m) => Boolean(p5Full.mcqAnswers[m.id]?.latestAttempt)).map((m) => {
       const a = p5Full.mcqAnswers[m.id];
+      const earned = a.isCorrectFirstTry ? m.points : m.points > 1 ? Math.max(1, m.points - 1) : 1;
       return {
         id: `p5_${m.id}`,
         phase: 'Phase 5',
         certification: m.competencyLabel.split(' · ')[0] || 'AI Agents & Orchestration',
         type: 'decision' as const,
         choiceLabel: `${m.title}: Option ${a.latestAttempt}`,
-        impactSummary: a.isCorrectLatest ? `Aligned (+${a.isCorrectFirstTry ? m.points : Math.max(3, m.points - 1)} pts)` : 'Needs revision',
+        impactSummary: a.isCorrectLatest ? `Aligned (+${earned} pts)` : 'Needs revision',
         timestamp: `Scene 0${m.scene}`,
-      };
-    }),
-    ...PHASE5_DECISIONS.filter((d) => Boolean(p5Full.decisionAnswers[d.id]?.latestAttempt)).map((d) => {
-      const a = p5Full.decisionAnswers[d.id];
-      return {
-        id: `p5_${d.id}`,
-        phase: 'Phase 5',
-        certification: 'AI-Native Project Management',
-        type: 'decision' as const,
-        choiceLabel: `${d.title}: Option ${a.latestAttempt}`,
-        impactSummary: a.isCorrectLatest ? `Aligned (+${d.points} pts)` : 'Review rationale',
-        timestamp: `Scene 0${d.scene}`,
       };
     }),
     ...(p5Full.uatSubmitted
@@ -564,7 +541,7 @@ export const GameHud: React.FC<{
             phase: 'Phase 5',
             certification: 'AI-Native Product Management',
             type: 'decision' as const,
-            choiceLabel: `UAT & n8n Submission: ${p5Full.uatOutcome}`,
+            choiceLabel: `UAT & n8n Submission (Q25–Q27): ${p5Full.uatOutcome}`,
             impactSummary: `Static Graph: ${p5Full.n8nValidation?.score ?? 0}/10 pts`,
             timestamp: 'Scene 10',
           },
@@ -572,26 +549,15 @@ export const GameHud: React.FC<{
       : []),
     ...PHASE6_MCQS.filter((m) => Boolean(p6Full.mcqAnswers[m.id]?.selected)).map((m) => {
       const a = p6Full.mcqAnswers[m.id];
+      const earned = a.isCorrectFirstTry ? m.points : m.points > 1 ? Math.max(1, m.points - 1) : 1;
       return {
         id: `p6_${m.id}`,
         phase: 'Phase 6',
         certification: m.certification,
         type: 'decision' as const,
-        choiceLabel: `Phase 6 MCQ (Scene 0${m.scene}): Option ${a.selected}`,
-        impactSummary: a.isCorrectLatest ? 'Aligned' : 'Needs revision',
+        choiceLabel: `${m.title}: Option ${a.selected}`,
+        impactSummary: a.isCorrectLatest ? `Aligned (+${earned} pts)` : 'Needs revision',
         timestamp: `Scene 0${m.scene}`,
-      };
-    }),
-    ...PHASE6_DECISIONS.filter((d) => Boolean(p6Full.decisionAnswers[d.id]?.selected)).map((d) => {
-      const a = p6Full.decisionAnswers[d.id];
-      return {
-        id: `p6_${d.id}`,
-        phase: 'Phase 6',
-        certification: 'AI-Native Project Management',
-        type: 'decision' as const,
-        choiceLabel: `Phase 6 Decision (Scene 0${d.scene}): Option ${a.selected}`,
-        impactSummary: a.isCorrectLatest ? `+${d.points} pts` : 'Needs revision',
-        timestamp: `Scene 0${d.scene}`,
       };
     }),
     ...(p6Full.scorecardSubmitted
@@ -600,20 +566,21 @@ export const GameHud: React.FC<{
           phase: 'Phase 6',
           certification: 'AI-Native Project Management',
           type: 'decision' as const,
-          choiceLabel: `Pilot Authorization: ${p6Full.phase6Outcome}`,
+          choiceLabel: `Pilot Authorization (Q25–Q27): ${p6Full.phase6Outcome}`,
           impactSummary: `Score: ${computePhase6Totals(p6Full).total}/100`,
           timestamp: 'Scene 08',
         }]
       : []),
     ...PHASE7_MCQS.filter((m) => Boolean(p7Full.mcqAnswers[m.id]?.selected)).map((m) => {
       const a = p7Full.mcqAnswers[m.id];
+      const earned = a.isCorrectFirstTry ? m.points : m.points > 1 ? Math.max(1, m.points - 1) : 1;
       return {
         id: `p7_${m.id}`,
         phase: 'Phase 7',
         certification: m.certification,
         type: 'decision' as const,
-        choiceLabel: `Phase 7 MCQ (Scene 0${m.scene}): Option ${a.selected}`,
-        impactSummary: a.isCorrectLatest ? 'Aligned' : 'Needs revision',
+        choiceLabel: `${m.title}: Option ${a.selected}`,
+        impactSummary: a.isCorrectLatest ? `Aligned (+${earned} pts)` : 'Needs revision',
         timestamp: `Scene 0${m.scene}`,
       };
     }),
@@ -623,18 +590,31 @@ export const GameHud: React.FC<{
           phase: 'Phase 7',
           certification: 'AI-Native Product Management',
           type: 'decision' as const,
-          choiceLabel: `Optimization Report: ${p7Full.approvedForPhase8 ? 'Approved' : 'Submitted'}`,
+          choiceLabel: `Optimization Report (Q26–Q28): ${p7Full.approvedForPhase8 ? 'Approved' : 'Submitted'}`,
           impactSummary: `Score: ${computePhase7Totals(p7Full).total}/100`,
           timestamp: 'Scene 09',
         }]
       : []),
+    ...PHASE8_MCQS.filter((m) => Boolean(p8Full.mcqAnswers?.[m.id]?.selected)).map((m) => {
+      const a = p8Full.mcqAnswers[m.id];
+      const earned = a.isCorrectFirstTry ? m.points : m.points > 1 ? Math.max(1, m.points - 1) : 1;
+      return {
+        id: `p8_${m.id}`,
+        phase: 'Phase 8',
+        certification: m.certification,
+        type: 'decision' as const,
+        choiceLabel: `${m.title}: Option ${a.selected}`,
+        impactSummary: a.isCorrectLatest ? `Aligned (+${earned} pts)` : 'Needs revision',
+        timestamp: `Scene 0${m.scene}`,
+      };
+    }),
     ...(p8Full.closureSubmitted
       ? [{
           id: 'p8_closure',
           phase: 'Phase 8',
           certification: 'AI-Native Project Management',
           type: 'decision' as const,
-          choiceLabel: `Project Closure: ${p8Full.completionOutcome}`,
+          choiceLabel: `Project Closure (Q25–Q27): ${p8Full.completionOutcome}`,
           impactSummary: `Phase 8 Score: ${computePhase8Totals(p8Full).total}/100`,
           timestamp: 'Scene 09',
         }]

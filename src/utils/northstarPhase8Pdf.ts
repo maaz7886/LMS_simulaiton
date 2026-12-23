@@ -51,8 +51,8 @@ export function downloadNorthstarPhase8Pdf(learnerName: string, s: NorthstarPhas
   const finalAss = computeNorthstarFinalAssessment(learnerName);
 
   addLine(`Prepared by: ${learnerName} (AI-Native PM, Sahyadri Tech)`, 10, false, [71, 85, 105]);
-  addLine(`Closure Outcome: ${s.completionOutcome} · Phase 8 Score: ${totals.total}/100`, 10, true, [15, 118, 110]);
-  addLine(`Total 8-Phase Earned: ${finalAss.totalEarned}/800 (${finalAss.overallPct}% · ${finalAss.band}) · Verified: ${finalAss.verified_marks}/800`, 9, true);
+  addLine(`Closure Outcome: ${s.completionOutcome} · Phase 8 Score: ${totals.total}/100 (MCQs Q1–Q24: ${totals.mcqTotal}/44 · Q25 Handover: ${totals.q25Points}/24 · Q26 Retro/Comm: ${totals.q26Points}/14 · Q27 Exec/Portfolio: ${totals.q27Points}/18)`, 10, true, [15, 118, 110]);
+  addLine(`Total 8-Phase Earned: ${finalAss.totalEarned}/800 (${finalAss.overallPct}% · ${finalAss.band}) · Run Mode: ${finalAss.lmsPayload.run_mode} · Verified: ${finalAss.verified_marks}/800 · Provisional: ${finalAss.provisional_marks}/800`, 9, true);
   gap();
 
   addLine('1. Benefits Realization & Final Acceptance', 12, true, [6, 78, 59]);
@@ -98,7 +98,7 @@ export function downloadNorthstarCapstonePortfolioPdf(learnerName: string) {
   const readiness = computeReadinessSummary(p6.readinessStates);
 
   addLine(`Capstone Portfolio · Learner: ${learnerName} (Sahyadri Tech × Northstar Bank)`, 10, false, [71, 85, 105]);
-  addLine(`Overall Score: ${finalAss.totalEarned}/800 (${finalAss.overallPct}% — ${finalAss.band}) | Verified: ${finalAss.verified_marks}/800 | Provisional: ${finalAss.provisional_marks}/800`, 10, true, [15, 118, 110]);
+  addLine(`Overall Score: ${finalAss.totalEarned}/800 (${finalAss.overallPct}% — ${finalAss.band}) | Mode: ${finalAss.lmsPayload.run_mode} | Verified: ${finalAss.verified_marks}/800 | Provisional: ${finalAss.provisional_marks}/800`, 10, true, [15, 118, 110]);
   addLine('Note: Incomplete or unverified artifacts are marked explicitly below and never fabricated. Project completion credit only.', 9, false, [180, 83, 9]);
   gap();
 

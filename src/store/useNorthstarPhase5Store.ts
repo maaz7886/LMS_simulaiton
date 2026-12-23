@@ -3,8 +3,6 @@ import { persist } from 'zustand/middleware';
 import { simZustandStorage } from './simStorage';
 import { useNorthstarPhase4Store } from './useNorthstarPhase4Store';
 import {
-  PHASE5_DECISIONS,
-  PHASE5_HITL_SCENARIOS,
   PHASE5_MCQS,
   PHASE5_TEST_CASES,
   Phase5McqOptionKey,
@@ -386,46 +384,88 @@ export interface NorthstarPhase5State {
   resetPhase5: () => void;
 }
 
+function scorePhase5Attempt(points: number, attempt?: Phase5Attempt): number {
+  if (!attempt?.isCorrectLatest) return 0;
+  if (attempt.isCorrectFirstTry) return points;
+  return points > 1 ? Math.max(1, points - 1) : 1;
+}
+
+export function computePhase5SequentialUnlockedScenes(s: {
+  readinessChecks: string[];
+  mcqAnswers: Record<string, Phase5Attempt>;
+  uatSubmitted: boolean;
+  uatOutcome: UatOutcome;
+}): Phase5Scene[] {
+  const unlocked: Phase5Scene[] = [1];
+  const mcqsDoneFor = (scene: number) =>
+    PHASE5_MCQS.filter((m) => m.scene === scene).every((m) => Boolean(s.mcqAnswers[m.id]?.isCorrectLatest));
+
+  if (!mcqsDoneFor(1)) return unlocked;
+  unlocked.push(2);
+
+  if (!(mcqsDoneFor(2) && s.readinessChecks.length >= 4)) return unlocked;
+  unlocked.push(3);
+
+  if (!mcqsDoneFor(3)) return unlocked;
+  unlocked.push(4);
+
+  if (!mcqsDoneFor(4)) return unlocked;
+  unlocked.push(5);
+
+  if (!mcqsDoneFor(5)) return unlocked;
+  unlocked.push(6);
+
+  if (!mcqsDoneFor(6)) return unlocked;
+  unlocked.push(7);
+
+  if (!mcqsDoneFor(7)) return unlocked;
+  unlocked.push(8);
+
+  if (!mcqsDoneFor(8)) return unlocked;
+  unlocked.push(9);
+
+  if (!mcqsDoneFor(9)) return unlocked;
+  unlocked.push(10);
+
+  return unlocked;
+}
+
 export function computePhase5Totals(s: NorthstarPhase5State) {
-  let mcqPoints = 0;
+  let kickoffTechPoints = 0;
+  let implOrchMcqPoints = 0;
+  let testingMcqPoints = 0;
+  let decisionsMcqPoints = 0;
   for (const m of PHASE5_MCQS) {
-    const a = s.mcqAnswers[m.id];
-    if (a?.isCorrectLatest) {
-      mcqPoints += a.isCorrectFirstTry ? m.points : Math.max(3, m.points - 1);
-    }
+    const pts = scorePhase5Attempt(m.points, s.mcqAnswers[m.id]);
+    if (m.part === 'kickoff_tech') kickoffTechPoints += pts;
+    else if (m.part === 'implementation_orch') implOrchMcqPoints += pts;
+    else if (m.part === 'testing_defects') testingMcqPoints += pts;
+    else if (m.part === 'decisions') decisionsMcqPoints += pts;
   }
+  kickoffTechPoints = Math.min(25, kickoffTechPoints);
+  implOrchMcqPoints = Math.min(16, implOrchMcqPoints);
+  testingMcqPoints = Math.min(10, testingMcqPoints);
+  decisionsMcqPoints = Math.min(10, decisionsMcqPoints);
 
-  // Technical Implementation: 25 marks (Intake 3 + Model Just 3 + API ID 3 + Branching 3 + HITL 3 + n8n Graph Validation 10)
-  let techPoints = 0;
-  if (s.intakeValidationAnswer.requiredFields.trim().length >= 6 && s.intakeValidationAnswer.evidenceNote.trim().length >= 6) {
-    techPoints += 3;
-  }
-  if (s.selectedClassificationModel && s.modelJustification.trim().length >= 10) techPoints += 3;
-  if (s.apiIdentification.requestInput.trim().length >= 5 && s.apiIdentification.validation.trim().length >= 5) techPoints += 3;
-  if (s.branchingConfigDone) techPoints += 3;
-  const hitlCount = Object.values(s.hitlAssignments).filter(Boolean).length;
-  if (hitlCount >= PHASE5_HITL_SCENARIOS.length) techPoints += 3;
-  if (s.n8nValidation) techPoints += s.n8nValidation.score;
-  techPoints = Math.min(25, techPoints);
+  // Q25 — Build & export n8n workflow (9 marks)
+  const q25Points = s.n8nValidation ? Math.min(9, Math.round((s.n8nValidation.score / 10) * 9)) : 0;
 
-  // Testing & Defect Management: 20 marks
+  // Q26 — Test suite & defect evidence TC01–TC08 (10 marks)
   const tcList = Object.values(s.testCases);
   const documentedTests = tcList.filter(
     (t) => t.status !== 'Not Run' && t.actualResult.trim().length >= 6 && t.evidence.trim().length >= 4
   ).length;
-  const verifiedTests = tcList.filter((t) => t.instructorVerified).length;
-  const testPts = Math.min(14, Math.round((documentedTests / 8) * 14));
-  const defectOrVerifyPts = Math.min(6, (s.defects.length > 0 ? 3 : 0) + (verifiedTests > 0 ? 3 : 0));
-  const testingPoints = Math.min(20, testPts + defectOrVerifyPts);
+  const criticalIds = PHASE5_TEST_CASES.filter((t) => t.isCriticalGovernance).map((t) => t.id);
+  const allCriticalVerified = criticalIds.every((id) => s.testCases[id]?.instructorVerified);
+  const hasOpenHighCritical = s.defects.some(
+    (d) => (d.severity === 'Critical' || d.severity === 'High') && d.status !== 'Resolved' && d.status !== 'Closed'
+  );
+  const q26Tests = Math.min(6, Math.round((documentedTests / 8) * 6));
+  const q26Defects = s.defects.length > 0 || documentedTests === 8 ? 2 : 0;
+  const q26Verify = allCriticalVerified && !hasOpenHighCritical ? 2 : 0;
+  const q26Points = Math.min(10, q26Tests + q26Defects + q26Verify);
 
-  // Managerial Decisions: 10 marks
-  let decisionPoints = 0;
-  for (const d of PHASE5_DECISIONS) {
-    const a = s.decisionAnswers[d.id];
-    if (a?.isCorrectLatest) decisionPoints += d.points;
-  }
-
-  // UAT & Final Deliverables: 20 marks (12 provisional auto-assessed + 8 pending/awarded on instructor verification)
+  // Q27 — UAT & implementation report (20 marks: 12 provisional + 8 instructor-verified)
   const uatCheckPts = Math.min(6, Math.round((s.uatChecked.length / 10) * 6));
   const evidencePts =
     s.uatSubmitted &&
@@ -433,19 +473,47 @@ export function computePhase5Totals(s: NorthstarPhase5State) {
     s.updatedExecutionPlanSummary.trim().length >= 10
       ? 6
       : 0;
-  const instructorUatPts = s.instructorReviewed && s.uatOutcome === 'Approved for controlled pilot' ? 8 : 0;
-  const uatPoints = Math.min(20, uatCheckPts + evidencePts + instructorUatPts);
+  const instructorUatPts =
+    s.instructorReviewed && s.uatOutcome === 'Approved for controlled pilot' ? 8 : 0;
+  const q27Points = Math.min(20, uatCheckPts + evidencePts + instructorUatPts);
 
-  const provisionalTotal = Math.min(100, mcqPoints + techPoints + testingPoints + decisionPoints + uatCheckPts + evidencePts);
-  const total = Math.min(100, mcqPoints + techPoints + testingPoints + decisionPoints + uatPoints);
-  const pendingInstructorMarks = s.instructorReviewed ? 0 : 8;
+  const provisionalTotal = Math.min(
+    92,
+    kickoffTechPoints +
+      implOrchMcqPoints +
+      testingMcqPoints +
+      decisionsMcqPoints +
+      q25Points +
+      q26Points +
+      uatCheckPts +
+      evidencePts
+  );
+  const total = Math.min(
+    100,
+    kickoffTechPoints +
+      implOrchMcqPoints +
+      testingMcqPoints +
+      decisionsMcqPoints +
+      q25Points +
+      q26Points +
+      q27Points
+  );
+  const pendingInstructorMarks = instructorUatPts > 0 ? 0 : 8;
 
   return {
-    mcqPoints,
-    techPoints,
-    testingPoints,
-    decisionPoints,
-    uatPoints,
+    kickoffTechPoints,
+    implOrchMcqPoints,
+    testingMcqPoints,
+    decisionsMcqPoints,
+    q25Points,
+    q26Points,
+    q27Points,
+    // Compatibility aliases
+    mcqPoints: kickoffTechPoints,
+    techPoints: implOrchMcqPoints + q25Points,
+    testingPoints: testingMcqPoints + q26Points,
+    decisionPoints: decisionsMcqPoints,
+    uatPoints: q27Points,
     provisionalTotal,
     total,
     pendingInstructorMarks,
@@ -697,41 +765,23 @@ export const useNorthstarPhase5Store = create<NorthstarPhase5State>()(
               isCorrectLatest: isCorrect,
             },
           };
-          const unlocked = new Set<Phase5Scene>(s.unlockedScenes);
-          if (nextAnswers.p5_mcq1?.isCorrectLatest) unlocked.add(2);
-          if (nextAnswers.p5_mcq2?.isCorrectLatest) unlocked.add(3);
-          if (nextAnswers.p5_mcq3?.isCorrectLatest) unlocked.add(5);
-          if (nextAnswers.p5_mcq4?.isCorrectLatest) unlocked.add(6);
-          if (nextAnswers.p5_mcq5?.isCorrectLatest) unlocked.add(7);
-          return { mcqAnswers: nextAnswers, unlockedScenes: Array.from(unlocked) };
+          const next = { ...s, mcqAnswers: nextAnswers };
+          return {
+            mcqAnswers: nextAnswers,
+            unlockedScenes: computePhase5SequentialUnlockedScenes(next),
+          };
         }),
 
-      submitDecision: (decId, option) =>
-        set((s) => {
-          const d = PHASE5_DECISIONS.find((x) => x.id === decId);
-          if (!d) return s;
-          const prev = s.decisionAnswers[decId];
-          const isCorrect = d.correct === option;
-          const nextDec: Record<string, Phase5Attempt> = {
-            ...s.decisionAnswers,
-            [decId]: {
-              firstAttempt: prev?.firstAttempt ?? option,
-              latestAttempt: option,
-              isCorrectFirstTry: prev ? prev.isCorrectFirstTry : isCorrect,
-              isCorrectLatest: isCorrect,
-            },
-          };
-          const unlocked = new Set<Phase5Scene>(s.unlockedScenes);
-          if (nextDec.p5_dec1?.isCorrectLatest) unlocked.add(8);
-          if (nextDec.p5_dec2?.isCorrectLatest) unlocked.add(10);
-          return { decisionAnswers: nextDec, unlockedScenes: Array.from(unlocked) };
-        }),
+      submitDecision: (_decId, _option) => set((s) => s),
 
       unlockScene: (scene) =>
-        set((s) => ({
-          scene,
-          unlockedScenes: Array.from(new Set([...s.unlockedScenes, scene])) as Phase5Scene[],
-        })),
+        set((s) => {
+          const allowed = computePhase5SequentialUnlockedScenes(s);
+          return {
+            scene: allowed.includes(scene) ? scene : s.scene,
+            unlockedScenes: allowed,
+          };
+        }),
 
       resetPhase5: () =>
         set((s) => ({
@@ -742,6 +792,29 @@ export const useNorthstarPhase5Store = create<NorthstarPhase5State>()(
           phase6Locked: s.phase6Locked,
         })),
     }),
-    { name: 'northstar-3d-phase5-v1', storage: simZustandStorage }
+    {
+      name: 'northstar-3d-phase5-v1',
+      storage: simZustandStorage,
+      version: 2,
+      migrate: (persisted: unknown, version: number) => {
+        const state = (persisted ?? {}) as Record<string, unknown>;
+        if (version < 2) {
+          const rawMcq = (state.mcqAnswers ?? {}) as Record<string, Phase5Attempt>;
+          const validIds = new Set(PHASE5_MCQS.map((m) => m.id));
+          const cleanedMcq: Record<string, Phase5Attempt> = {};
+          for (const [k, v] of Object.entries(rawMcq)) {
+            if (validIds.has(k)) cleanedMcq[k] = v;
+          }
+          return {
+            ...state,
+            mcqAnswers: cleanedMcq,
+            decisionAnswers: {},
+            scene: 1,
+            unlockedScenes: [1],
+          };
+        }
+        return state;
+      },
+    }
   )
 );
