@@ -441,6 +441,13 @@ export const GameHud: React.FC<{
       : []),
     ...PHASE3_MCQS.filter((m) => Boolean(p3Full.mcqAnswers[m.id]?.latestAttempt)).map((m) => {
       const a = p3Full.mcqAnswers[m.id];
+      const earned = a.isCorrectLatest
+        ? a.isCorrectFirstTry
+          ? m.points
+          : m.points > 1
+            ? Math.max(1, m.points - 1)
+            : 1
+        : 0;
       return {
         id: `p3_${m.id}`,
         phase: 'Phase 3',
@@ -448,20 +455,29 @@ export const GameHud: React.FC<{
         type: 'decision' as const,
         choiceLabel: `${m.title}: Option ${a.latestAttempt}`,
         impactSummary: a.isCorrectLatest
-          ? `Aligned (+${a.isCorrectFirstTry ? m.points : Math.max(3, m.points - 1)} pts)`
+          ? `Aligned (+${earned} ${earned === 1 ? 'pt' : 'pts'})`
           : 'Needs revision',
         timestamp: `Scene 0${m.scene}`,
       };
     }),
     ...PHASE3_DECISIONS.filter((d) => Boolean(p3Full.decisionAnswers[d.id]?.latestAttempt)).map((d) => {
       const a = p3Full.decisionAnswers[d.id];
+      const earned = a.isCorrectLatest
+        ? a.isCorrectFirstTry
+          ? d.points
+          : d.points > 1
+            ? Math.max(1, d.points - 1)
+            : 1
+        : 0;
       return {
         id: `p3_${d.id}`,
         phase: 'Phase 3',
-        certification: 'AI-Native Project Management',
+        certification: d.competencyLabel.split(' · ')[0] || 'AI-Native Project Management',
         type: 'decision' as const,
         choiceLabel: `${d.title}: Option ${a.latestAttempt}`,
-        impactSummary: a.isCorrectLatest ? `Aligned (+${d.points} pts)` : 'Review rationale',
+        impactSummary: a.isCorrectLatest
+          ? `Aligned (+${earned} ${earned === 1 ? 'pt' : 'pts'})`
+          : 'Review rationale',
         timestamp: `Scene 0${d.scene}`,
       };
     }),
@@ -472,8 +488,8 @@ export const GameHud: React.FC<{
             phase: 'Phase 3',
             certification: 'AI-Native Product Management',
             type: 'decision' as const,
-            choiceLabel: `Feasibility Report: ${p3Full.report.approvalStatus}`,
-            impactSummary: `Rubric Score: ${p3Full.reportRubric.total}/30 pts`,
+            choiceLabel: `Feasibility Report (Q28–Q30): ${p3Full.report.approvalStatus}`,
+            impactSummary: `Provisional Rubric Score: ${p3Full.reportRubric.total}/30 pts`,
             timestamp: 'Scene 08',
           },
         ]
@@ -1020,7 +1036,7 @@ export const GameHud: React.FC<{
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3.5 sm:p-4">
       {/* TOP BAR */}
-      <div className="flex flex-wrap items-start justify-between gap-2.5">
+      <div data-hud-top-bar className="flex flex-wrap items-start justify-between gap-2.5">
         {/* Top Left: Phase (1-6) + Clickable Certification Brief Pill */}
         <div className="pointer-events-auto relative">
           <div className="bg-white/92 backdrop-blur-md border border-[#064E3B]/15 rounded-xl px-3 py-2 shadow-sm flex items-center gap-2.5">
@@ -1189,7 +1205,10 @@ export const GameHud: React.FC<{
 
         {/* Top Centre: Current Objective (hidden during dialogue to keep scene open) */}
         {!activeNode && (
-          <div className="pointer-events-auto max-w-md bg-[#064E3B]/95 backdrop-blur-md text-white rounded-xl px-3.5 py-2 shadow-md text-center">
+          <div
+            data-testid="hud-current-objective"
+            className="pointer-events-auto max-w-md bg-[#064E3B]/95 backdrop-blur-md text-white rounded-xl px-3.5 py-2 shadow-md text-center"
+          >
             <span className="text-[9px] font-mono uppercase tracking-wider text-[#FFD43B] block">
               Current Objective
             </span>

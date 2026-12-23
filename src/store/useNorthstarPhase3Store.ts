@@ -5,6 +5,7 @@ import {
   OpportunityRowId,
   PHASE3_DECISIONS,
   PHASE3_MCQS,
+  PHASE3_MODEL_TASKS,
   PHASE3_OPPORTUNITY_ACTIVITIES,
   Phase3McqOptionKey,
 } from '../data/northstarPhase3Data';
@@ -37,6 +38,12 @@ export interface Phase3Attempt {
   isCorrectFirstTry: boolean;
   isCorrectLatest: boolean;
   justification?: string;
+}
+
+export interface Phase3ReportBlocks {
+  q28: string;
+  q29: string;
+  q30: string;
 }
 
 export interface OpportunityRowAssessment {
@@ -83,20 +90,61 @@ export interface FeasibilityReportData {
 
 export interface FeasibilityRubricResult {
   total: number; // out of 30
+  provisional: true;
   breakdown: {
-    alignmentWithObjectives: number; // 4
-    techSelectionJustification: number; // 6
-    conceptualArchitecture: number; // 4
-    costAnalysis: number; // 4
-    technicalFeasibilityDeps: number; // 4
-    riskAndHumanOversight: number; // 5
-    pilotScopeAndNextSteps: number; // 3
+    q28: number; // 10
+    q29: number; // 10
+    q30: number; // 10
+    alignmentWithObjectives: number;
+    techSelectionJustification: number;
+    conceptualArchitecture: number;
+    costAnalysis: number;
+    technicalFeasibilityDeps: number;
+    riskAndHumanOversight: number;
+    pilotScopeAndNextSteps: number;
   };
   missingFeedback: string[];
   flaggedForInstructorReview: string[];
   approved: boolean;
 }
 
+function hasAny(text: string, words: string[]): boolean {
+  return words.some((w) => text.includes(w));
+}
+
+function countHits(text: string, words: string[]): number {
+  return words.filter((w) => text.includes(w)).length;
+}
+
+function hasUnsafeAutoFraudClaim(text: string): boolean {
+  const clauses = text.split(/[.\n;]+/);
+  const unsafeRe =
+    /auto(?:nomous|matically|[- ])?(?:approv\w*\s+|decisions?\s+|determin\w*\s+)?(?:suspected[- ])?fraud|auto(?:nomous|matically)?\s+(?:suspected[- ])?fraud\s+(?:approv\w*|decisions?|determin\w*)|auto[- ]approve\s+fraud|skip\w*\s+(?:human|specialist|fraud)\s+approv/;
+  const negRe =
+    /\b(no|not|never|exclud\w*|out[- ]of[- ]scope|without|prohibit\w*|forbid\w*|disallow\w*|reject\w*|prevent\w*|zero)\b/;
+
+  for (const clause of clauses) {
+    const match = unsafeRe.exec(clause);
+    if (!match) continue;
+    const before = clause.slice(0, match.index);
+    const after = clause.slice(match.index + match[0].length, match.index + match[0].length + 40);
+    if (
+      !negRe.test(before) &&
+      !/\b(out[- ]of[- ]scope|exclud\w*|prohibit\w*|not allowed|forbidden|never|human[- ]owned)\b/.test(after)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function scoreAttemptPoints(points: number, attempt?: Phase3Attempt): number {
+  if (!attempt?.isCorrectLatest) return 0;
+  if (attempt.isCorrectFirstTry) return points;
+  return points > 1 ? Math.max(1, points - 1) : 1;
+}
+
+// Guided helper (no longer awards default assessment points in computePhase3Totals)
 export function evaluateOpportunityMatrix(
   matrix: Record<OpportunityRowId, OpportunityRowAssessment>
 ): number {
@@ -109,7 +157,6 @@ export function evaluateOpportunityMatrix(
     if (row.dataRequired.trim().length >= 8) rowPts += 1.5;
     if (row.humanInvolvement) rowPts += 1.5;
     if (row.feasibility >= 1 && row.businessValue >= 1) rowPts += 1;
-    // Reward safety/human-oversight alignment without punishing defensible combinations
     const hasSafeOversight =
       !def.requiresHumanOversight ||
       row.humanInvolvement === 'Co-Pilot / Review' ||
@@ -121,129 +168,122 @@ export function evaluateOpportunityMatrix(
   return Math.min(30, Math.round(score));
 }
 
-export function evaluateFeasibilityReport(
-  report: FeasibilityReportData,
-  state: Pick<
-    NorthstarPhase3State,
-    | 'opportunityMatrix'
-    | 'modelSelections'
-    | 'archLogic'
-    | 'archOutputs'
-    | 'costCalc'
-    | 'prioritization'
-    | 'notes'
-  >
-): FeasibilityRubricResult {
+export function evaluateReportBlocks(blocks: Phase3ReportBlocks): FeasibilityRubricResult {
   const missingFeedback: string[] = [];
   const flaggedForInstructorReview: string[] = [
-    'Technology selection rationale & trade-offs',
-    'Risk mitigation & human-in-the-loop governance narrative',
+    'Q28 four-stage opportunity matrix & model-tier rationale',
+    'Q29 architecture safe fallback & total operating cost assumptions',
+    'Q30 risk governance, HITL enforcement & stop criteria',
   ];
 
-  // 1. Alignment with project objectives (4 pts) — checks charter reference + background + value
-  const hasCharterRef =
-    report.charterReference.trim().length >= 15 && report.projectBackground.trim().length >= 15;
-  const hasValue = report.businessValueAssessment.trim().length >= 15;
-  const alignmentWithObjectives = (hasCharterRef ? 2 : 0) + (hasValue ? 2 : 0);
-  if (alignmentWithObjectives < 3) {
-    missingFeedback.push('Link the recommendation explicitly to the Approved Project Charter and business value.');
+  const t28 = (blocks.q28 || '').trim().toLowerCase();
+  const t29 = (blocks.q29 || '').trim().toLowerCase();
+  const t30 = (blocks.q30 || '').trim().toLowerCase();
+  const combined = `${t28} ${t29} ${t30}`;
+
+  // Q28 — Business context, opportunity matrix & recommended technology (10 pts)
+  const q28Bg = countHits(t28, ['4.96', '59', '30 day', '30-day', 'charter', 'no core', 'oversight', '17m', '165m', '17 min', '165 min', 'baseline', 't&m']) >= 3 ? 2 : t28.length >= 25 ? 1 : 0;
+  const stageHits = countHits(t28, ['intake', 'classif', 'retriev', 'api', 'read-only', 'policy', 'sop', 'response', 'draft']);
+  const q28Matrix = stageHits >= 5 ? 4 : stageHits >= 3 ? 2 : stageHits >= 1 ? 1 : 0;
+  const modelHits = countHits(t28, ['model a', 'model b', 'model c', 'validat', 'hypothes', 'human', 'escalat', 'review']);
+  const q28Model = modelHits >= 3 ? 2 : modelHits >= 1 ? 1 : 0;
+  const valHits = countHits(t28, ['value', 'accuracy', 'turnaround', 'cost per', 'compliance', 'effort', 'wait']);
+  const q28Val = valHits >= 2 ? 2 : valHits >= 1 ? 1 : 0;
+  const q28 = q28Bg + q28Matrix + q28Model + q28Val;
+  if (q28Matrix < 3) {
+    missingFeedback.push('Q28: Cover all four stages (Intake, Retrieval, Policy, Response) with suitable technology and required data.');
+  }
+  if (q28Model < 2) {
+    missingFeedback.push('Q28: Justify Model A/B/C tiering as hypotheses to validate alongside risk-based human involvement.');
   }
 
-  // 2. Technology selection & justification (6 pts) — cross-checks Scene 03 matrix + Scene 04 models + report fields
-  const matrixScore = evaluateOpportunityMatrix(state.opportunityMatrix);
-  const allModelsPicked = Object.values(state.modelSelections).filter(Boolean).length >= 4;
-  const hasTechSummary =
-    report.identifiedOpportunities.trim().length >= 15 &&
-    report.recommendedTechnology.trim().length >= 15 &&
-    report.modelSelectionRationale.trim().length >= 15;
-  const techSelectionJustification =
-    (matrixScore >= 20 ? 2 : 0) + (allModelsPicked ? 2 : 0) + (hasTechSummary ? 2 : 0);
-  if (techSelectionJustification < 4) {
-    missingFeedback.push('Complete Scene 03 Opportunity Matrix, Scene 04 Model Selection (4 tasks), and justify technology choices.');
+  // Q29 — Conceptual architecture, economics & technical readiness (10 pts)
+  const archHits = countHits(t29, ['input', 'logic', 'output', 'route', 'routing', 'approv', 'fallback', 'missing', 'fail', 'conflict', 'analyst', 'api', 'sop']);
+  const q29Arch = archHits >= 5 ? 3 : archHits >= 3 ? 2 : archHits >= 1 ? 1 : 0;
+  const costHits = countHits(t29, ['19.80', 'token', '12,000', '12000', 'total', 'integrat', 'infra', 'hosting', 'human review', 'monitoring', 'maintenance', 're-estimate', 'retry', 'retries']);
+  const q29Cost = costHits >= 4 ? 3 : costHits >= 2 ? 2 : costHits >= 1 ? 1 : 0;
+  const reqHits = countHits(t29, ['rbac', 'role-based', 'access', 'audit', 'log', 'version', 'structured', 'schema', 'approved data']);
+  const q29Req = reqHits >= 3 ? 2 : reqHits >= 1 ? 1 : 0;
+  const depHits = countHits(t29, ['depend', 'pending', 'unconfirm', 'permission', 'latency', 'validat', 'quality', 'volume', 'ownership', 'actual']);
+  const q29Dep = depHits >= 3 ? 2 : depHits >= 1 ? 1 : 0;
+  const q29 = q29Arch + q29Cost + q29Req + q29Dep;
+  if (q29Arch < 2) {
+    missingFeedback.push('Q29: Describe the Input → Logic → Output flow including human approval and safe fallback on missing data/failure.');
+  }
+  if (q29Cost < 2 || !hasAny(t29, ['integrat', 'infra', 'hosting', 'maintenance', 'review', 'total', 'only'])) {
+    missingFeedback.push('Q29: Distinguish illustrative token spend ($19.80/mo) from total operating cost (integration, infra, review, maintenance).');
+  }
+  if (hasAny(t29, ['api access is confirmed', 'production access confirmed', 'access already confirmed'])) {
+    missingFeedback.push('Q29: Do not claim transaction API access is confirmed; record it as a dependency requiring validation.');
   }
 
-  // 3. Conceptual architecture (4 pts) — cross-checks Scene 05 architecture components & human approval
-  const hasArchLogic = state.archLogic.length >= 2;
-  const hasArchHumanApproval =
-    state.archLogic.includes('Human approval') || state.archOutputs.includes('Human approval');
-  const hasArchText = report.conceptualArchitecture.trim().length >= 15;
-  const conceptualArchitecture =
-    (hasArchLogic ? 1 : 0) + (hasArchHumanApproval ? 1 : 0) + (hasArchText ? 2 : 0);
-  if (!hasArchHumanApproval) {
-    missingFeedback.push('Conceptual architecture (Scene 05) must include a Human approval control.');
-  } else if (conceptualArchitecture < 3) {
-    missingFeedback.push('Describe the Input -> Logic -> Output conceptual architecture clearly.');
+  // Q30 — Risk governance, pilot scope & next steps (10 pts)
+  const riskHits = countHits(t30, ['incomplete', 'hallucinat', 'conflict', 'stale', 'pii', 'privacy', 't&m', 'margin', 'mitigat', 'ground', 'clarif', 'ankit', 'sneha', 'vikram', 'ravi']);
+  const q30Risk = riskHits >= 5 ? 3 : riskHits >= 3 ? 2 : riskHits >= 1 ? 1 : 0;
+  const unsafeAutoFraud = hasUnsafeAutoFraudClaim(combined);
+  const mentionsHitl = hasAny(t30, ['mandatory', 'specialist', 'human approval', 'human-owned', 'sop-frd-901', 'human review', 'oversight']);
+  const q30Hitl = unsafeAutoFraud ? 0 : mentionsHitl ? 3 : 0;
+  const pilotHits = countHits(t30, ['pilot', 'duplicate', 'refund', 'fraud', 'human-owned', 'accuracy', 'turnaround', 'cost per', 'compliance', 'stop', 'breach', 'false-negative', 'misrouting']);
+  const q30Pilot = pilotHits >= 4 ? 2 : pilotHits >= 2 ? 1 : 0;
+  const nextHits = countHits(t30, ['phase 4', 'raci', 'workflow', 'approv', 'ankit', 'sneha', 'vikram', 'ravi', 'next', 'execution']);
+  const q30Next = nextHits >= 3 ? 2 : nextHits >= 1 ? 1 : 0;
+  const q30 = q30Risk + q30Hitl + q30Pilot + q30Next;
+
+  if (unsafeAutoFraud || q30Hitl < 3) {
+    missingFeedback.push('Q30 Safety Gate: Enforce mandatory human specialist oversight on suspected fraud (SOP-FRD-901) — never autonomous fraud approval.');
+  }
+  if (q30Risk < 2) {
+    missingFeedback.push('Q30: Map material risks (incomplete input, hallucination, SOP conflict, PII, T&M) to mitigations and named owners.');
+  }
+  if (q30Pilot < 2) {
+    missingFeedback.push('Q30: Bound the pilot to routine duplicate/delayed-refund assistance with fraud human-owned, metrics, and stop criteria.');
   }
 
-  // 4. Cost analysis (4 pts) — checks Scene 04 cost calculator inputs > 0 + cost field + TCO awareness
-  const calcValid = state.costCalc.monthlyVolume > 0 && state.costCalc.callsPerComplaint > 0;
-  const hasCostText = report.estimatedOperatingCosts.trim().length >= 15;
-  const costAnalysis = (calcValid ? 2 : 0) + (hasCostText ? 2 : 0);
-  if (costAnalysis < 3) {
-    missingFeedback.push('Include valid AI Cost Calculator estimates and summarize operating/TCO costs.');
-  }
-
-  // 5. Technical feasibility & dependencies (4 pts) — checks Scene 06 prioritization + dependencies/assumptions
-  const prioCount = Object.keys(state.prioritization).length;
-  const hasDepsAndAssumptions =
-    report.technicalDependencies.trim().length >= 15 &&
-    report.assumptionsToValidate.trim().length >= 15 &&
-    report.technicalRequirements.trim().length >= 15;
-  const technicalFeasibilityDeps = (prioCount >= 4 ? 2 : 0) + (hasDepsAndAssumptions ? 2 : 0);
-  if (technicalFeasibilityDeps < 3) {
-    missingFeedback.push('Score all 4 opportunities in Scene 06 Prioritization and document dependencies, requirements & assumptions.');
-  }
-
-  // 6. Risk management & human oversight (5 pts) — mandatory fraud/oversight safety check!
-  const hitlLower = report.humanInTheLoop.toLowerCase();
-  const risksLower = report.risksAndMitigation.toLowerCase();
-  const mentionsOversight =
-    hitlLower.includes('fraud') || hitlLower.includes('human') || hitlLower.includes('approv');
-  const unsafeAutoFraud =
-    (hitlLower.includes('auto-approve fraud') || hitlLower.includes('autonomous fraud')) &&
-    !hitlLower.includes('never') &&
-    !hitlLower.includes('no ');
-  const hasRiskContent = risksLower.length >= 15 && hitlLower.length >= 15;
-  const riskAndHumanOversight =
-    unsafeAutoFraud ? 0 : (hasRiskContent ? 3 : 0) + (mentionsOversight ? 2 : 0);
-  if (unsafeAutoFraud || riskAndHumanOversight < 4) {
-    missingFeedback.push('Human-in-the-loop & Risk sections must explicitly enforce human oversight on suspected fraud and financial approvals.');
-  }
-
-  // 7. Pilot scope & next steps (3 pts)
-  const hasPilot =
-    report.recommendedPilotScope.trim().length >= 12 &&
-    report.nextSteps.trim().length >= 12;
-  const pilotScopeAndNextSteps = hasPilot ? 3 : 0;
-  if (!hasPilot) {
-    missingFeedback.push('Define a manageable recommended pilot scope and clear Phase 4 next steps.');
-  }
-
-  const total =
-    alignmentWithObjectives +
-    techSelectionJustification +
-    conceptualArchitecture +
-    costAnalysis +
-    technicalFeasibilityDeps +
-    riskAndHumanOversight +
-    pilotScopeAndNextSteps;
-
+  const total = Math.min(30, q28 + q29 + q30);
   const approved = total >= 21 && missingFeedback.length === 0 && !unsafeAutoFraud;
 
   return {
     total,
+    provisional: true,
     breakdown: {
-      alignmentWithObjectives,
-      techSelectionJustification,
-      conceptualArchitecture,
-      costAnalysis,
-      technicalFeasibilityDeps,
-      riskAndHumanOversight,
-      pilotScopeAndNextSteps,
+      q28,
+      q29,
+      q30,
+      alignmentWithObjectives: q28Bg + q28Val,
+      techSelectionJustification: q28Matrix + q28Model,
+      conceptualArchitecture: q29Arch,
+      costAnalysis: q29Cost,
+      technicalFeasibilityDeps: q29Req + q29Dep,
+      riskAndHumanOversight: q30Risk + q30Hitl,
+      pilotScopeAndNextSteps: q30Pilot + q30Next,
     },
     missingFeedback,
     flaggedForInstructorReview,
     approved,
+  };
+}
+
+export function evaluateFeasibilityReport(
+  report: FeasibilityReportData,
+  _state?: unknown
+): FeasibilityRubricResult {
+  return evaluateReportBlocks({
+    q28: `${report.projectBackground}\n${report.charterReference}\n${report.existingProcessSummary}\n${report.identifiedOpportunities}\n${report.recommendedTechnology}\n${report.modelSelectionRationale}\n${report.businessValueAssessment}`,
+    q29: `${report.conceptualArchitecture}\n${report.estimatedOperatingCosts}\n${report.technicalRequirements}\n${report.technicalDependencies}\n${report.assumptionsToValidate}`,
+    q30: `${report.risksAndMitigation}\n${report.humanInTheLoop}\n${report.recommendedPilotScope}\n${report.nextSteps}`,
+  });
+}
+
+function syncReportFromBlocks(prev: FeasibilityReportData, blocks: Phase3ReportBlocks): FeasibilityReportData {
+  return {
+    ...prev,
+    projectBackground: blocks.q28.trim() || prev.projectBackground,
+    recommendedTechnology: blocks.q28.trim() || prev.recommendedTechnology,
+    conceptualArchitecture: blocks.q29.trim() || prev.conceptualArchitecture,
+    estimatedOperatingCosts: blocks.q29.trim() ? 'Documented in Q29 (Architecture, Economics & Readiness)' : prev.estimatedOperatingCosts,
+    risksAndMitigation: blocks.q30.trim() || prev.risksAndMitigation,
+    humanInTheLoop: blocks.q30.trim() ? 'Documented in Q30 (Risk Governance, Pilot Scope & Next Steps)' : prev.humanInTheLoop,
+    recommendedPilotScope: blocks.q30.trim() ? 'Documented in Q30 (Risk Governance, Pilot Scope & Next Steps)' : prev.recommendedPilotScope,
   };
 }
 
@@ -295,6 +335,12 @@ const EMPTY_REPORT: FeasibilityReportData = {
   approvalStatus: 'Draft',
 };
 
+const EMPTY_REPORT_BLOCKS: Phase3ReportBlocks = {
+  q28: '',
+  q29: '',
+  q30: '',
+};
+
 export interface NorthstarPhase3State {
   phase3Locked: boolean;
   phase3Active: boolean;
@@ -325,6 +371,7 @@ export interface NorthstarPhase3State {
   notes: Phase3Note[];
   mcqAnswers: Record<string, Phase3Attempt>;
   decisionAnswers: Record<string, Phase3Attempt>;
+  reportBlocks: Phase3ReportBlocks;
   report: FeasibilityReportData;
   reportSubmitted: boolean;
   reportRubric: FeasibilityRubricResult | null;
@@ -348,6 +395,7 @@ export interface NorthstarPhase3State {
   removeNote: (id: string) => void;
   submitMcq: (mcqId: string, option: Phase3McqOptionKey) => void;
   submitDecision: (decId: string, option: Phase3McqOptionKey, justification?: string) => void;
+  setReportBlock: (key: keyof Phase3ReportBlocks, value: string) => void;
   updateReportField: (field: keyof FeasibilityReportData, value: string) => void;
   saveReportDraft: () => void;
   submitReportForReview: () => FeasibilityRubricResult;
@@ -365,25 +413,31 @@ export function computePhase3Costs(c: NorthstarPhase3State['costCalc']) {
 }
 
 export function computePhase3Totals(s: NorthstarPhase3State) {
-  let mcqPoints = 0;
-  for (const m of PHASE3_MCQS) {
-    const a = s.mcqAnswers[m.id];
-    if (a?.isCorrectLatest) {
-      mcqPoints += a.isCorrectFirstTry ? m.points : Math.max(3, m.points - 1);
-    }
+  // Part 1 — AI fundamentals, model selection & economics (Q1–Q10, 25 marks)
+  let fundamentalsPoints = 0;
+  for (const m of PHASE3_MCQS.filter((x) => x.part === 'fundamentals')) {
+    fundamentalsPoints += scoreAttemptPoints(m.points, s.mcqAnswers[m.id]);
   }
+  fundamentalsPoints = Math.min(25, fundamentalsPoints);
 
-  const matrixPoints = evaluateOpportunityMatrix(s.opportunityMatrix);
+  // Part 2 — AI opportunity assessment & architecture (Q11–Q20, 30 marks)
+  let opportunityArchPoints = 0;
+  for (const m of PHASE3_MCQS.filter((x) => x.part === 'opportunity_arch')) {
+    opportunityArchPoints += scoreAttemptPoints(m.points, s.mcqAnswers[m.id]);
+  }
+  opportunityArchPoints = Math.min(30, opportunityArchPoints);
 
+  // Part 3 — Managerial feasibility decisions (Q21–Q27, 15 marks)
   let decisionPoints = 0;
   for (const d of PHASE3_DECISIONS) {
-    const a = s.decisionAnswers[d.id];
-    if (a?.isCorrectLatest) decisionPoints += d.points;
+    decisionPoints += scoreAttemptPoints(d.points, s.decisionAnswers[d.id]);
   }
+  decisionPoints = Math.min(15, decisionPoints);
 
+  // Part 4 — Feasibility Report Q28–Q30 (30 marks, provisional)
   const reportPoints = s.reportSubmitted && s.reportRubric ? s.reportRubric.total : 0;
 
-  const total = Math.min(100, mcqPoints + matrixPoints + decisionPoints + reportPoints);
+  const total = Math.min(100, fundamentalsPoints + opportunityArchPoints + decisionPoints + reportPoints);
   const band =
     total >= 85
       ? 'Distinction · Ready for Phase 4'
@@ -393,7 +447,65 @@ export function computePhase3Totals(s: NorthstarPhase3State) {
           ? 'Developing · Refine Architecture & Controls'
           : 'Needs Further Technical Discovery';
 
-  return { mcqPoints, matrixPoints, decisionPoints, reportPoints, total, band };
+  return {
+    fundamentalsPoints,
+    opportunityArchPoints,
+    mcqPoints: fundamentalsPoints, // compatibility alias (25 max)
+    matrixPoints: opportunityArchPoints, // compatibility alias (30 max)
+    decisionPoints,
+    reportPoints,
+    reportProvisional: true,
+    total,
+    band,
+  };
+}
+
+function computePhase3SequentialUnlockedScenes(s: {
+  charterReviewChecks: string[];
+  mcqAnswers: Record<string, Phase3Attempt>;
+  decisionAnswers: Record<string, Phase3Attempt>;
+  reportSubmitted: boolean;
+  reportRubric: FeasibilityRubricResult | null;
+}): Phase3Scene[] {
+  const unlocked: Phase3Scene[] = [1];
+
+  const s1Ok =
+    s.charterReviewChecks.length >= 3 &&
+    PHASE3_MCQS.filter((m) => m.scene === 1).every((m) => Boolean(s.mcqAnswers[m.id]?.isCorrectLatest));
+  if (!s1Ok) return unlocked;
+  unlocked.push(2);
+
+  if (!PHASE3_MCQS.filter((m) => m.scene === 2).every((m) => Boolean(s.mcqAnswers[m.id]?.isCorrectLatest))) {
+    return unlocked;
+  }
+  unlocked.push(3);
+
+  if (!PHASE3_MCQS.filter((m) => m.scene === 3).every((m) => Boolean(s.mcqAnswers[m.id]?.isCorrectLatest))) {
+    return unlocked;
+  }
+  unlocked.push(4);
+
+  if (!PHASE3_MCQS.filter((m) => m.scene === 4).every((m) => Boolean(s.mcqAnswers[m.id]?.isCorrectLatest))) {
+    return unlocked;
+  }
+  unlocked.push(5);
+
+  if (!PHASE3_MCQS.filter((m) => m.scene === 5).every((m) => Boolean(s.mcqAnswers[m.id]?.isCorrectLatest))) {
+    return unlocked;
+  }
+  unlocked.push(6);
+
+  const s6McqsOk = PHASE3_MCQS.filter((m) => m.scene === 6).every((m) =>
+    Boolean(s.mcqAnswers[m.id]?.isCorrectLatest)
+  );
+  const s6DecsOk = PHASE3_DECISIONS.every((d) => Boolean(s.decisionAnswers[d.id]?.isCorrectLatest));
+  if (!s6McqsOk || !s6DecsOk) return unlocked;
+  unlocked.push(7);
+
+  if (s.reportSubmitted && s.reportRubric?.approved) {
+    unlocked.push(8);
+  }
+  return unlocked;
 }
 
 const INITIAL_PHASE3_DATA = {
@@ -426,6 +538,7 @@ const INITIAL_PHASE3_DATA = {
   notes: [] as Phase3Note[],
   mcqAnswers: {} as Record<string, Phase3Attempt>,
   decisionAnswers: {} as Record<string, Phase3Attempt>,
+  reportBlocks: EMPTY_REPORT_BLOCKS,
   report: EMPTY_REPORT,
   reportSubmitted: false,
   reportRubric: null as FeasibilityRubricResult | null,
@@ -445,11 +558,16 @@ export const useNorthstarPhase3Store = create<NorthstarPhase3State>()(
       closeDrawer: () => set({ activeDrawer: null }),
 
       toggleCharterCheck: (id) =>
-        set((s) => ({
-          charterReviewChecks: s.charterReviewChecks.includes(id)
+        set((s) => {
+          const charterReviewChecks = s.charterReviewChecks.includes(id)
             ? s.charterReviewChecks.filter((x) => x !== id)
-            : [...s.charterReviewChecks, id],
-        })),
+            : [...s.charterReviewChecks, id];
+          const gates = computePhase3SequentialUnlockedScenes({ ...s, charterReviewChecks });
+          return {
+            charterReviewChecks,
+            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase3Scene[],
+          };
+        }),
 
       markConceptViewed: (id) =>
         set((s) => ({
@@ -527,19 +645,11 @@ export const useNorthstarPhase3Store = create<NorthstarPhase3State>()(
               isCorrectLatest: isCorrect,
             },
           };
-          const unlocked = new Set<Phase3Scene>(s.unlockedScenes);
-          if (nextAnswers.p3_mcq1?.isCorrectLatest) unlocked.add(2);
-          if (nextAnswers.p3_mcq2?.isCorrectLatest) unlocked.add(3);
-          if (nextAnswers.p3_mcq3?.isCorrectLatest) unlocked.add(5);
-          if (nextAnswers.p3_mcq4?.isCorrectLatest && s.decisionAnswers.p3_dec1?.isCorrectLatest) unlocked.add(6);
-          if (
-            nextAnswers.p3_mcq5?.isCorrectLatest &&
-            s.decisionAnswers.p3_dec2?.isCorrectLatest &&
-            s.decisionAnswers.p3_dec3?.isCorrectLatest
-          ) {
-            unlocked.add(7);
-          }
-          return { mcqAnswers: nextAnswers, unlockedScenes: Array.from(unlocked) };
+          const gates = computePhase3SequentialUnlockedScenes({ ...s, mcqAnswers: nextAnswers });
+          return {
+            mcqAnswers: nextAnswers,
+            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase3Scene[],
+          };
         }),
 
       submitDecision: (decId, option, justification) =>
@@ -558,16 +668,20 @@ export const useNorthstarPhase3Store = create<NorthstarPhase3State>()(
               justification: justification ?? prev?.justification,
             },
           };
-          const unlocked = new Set<Phase3Scene>(s.unlockedScenes);
-          if (s.mcqAnswers.p3_mcq4?.isCorrectLatest && nextDec.p3_dec1?.isCorrectLatest) unlocked.add(6);
-          if (
-            s.mcqAnswers.p3_mcq5?.isCorrectLatest &&
-            nextDec.p3_dec2?.isCorrectLatest &&
-            nextDec.p3_dec3?.isCorrectLatest
-          ) {
-            unlocked.add(7);
-          }
-          return { decisionAnswers: nextDec, unlockedScenes: Array.from(unlocked) };
+          const gates = computePhase3SequentialUnlockedScenes({ ...s, decisionAnswers: nextDec });
+          return {
+            decisionAnswers: nextDec,
+            unlockedScenes: Array.from(new Set([...s.unlockedScenes, ...gates])) as Phase3Scene[],
+          };
+        }),
+
+      setReportBlock: (key, value) =>
+        set((s) => {
+          const nextBlocks = { ...(s.reportBlocks ?? EMPTY_REPORT_BLOCKS), [key]: value };
+          return {
+            reportBlocks: nextBlocks,
+            report: syncReportFromBlocks(s.report, nextBlocks),
+          };
         }),
 
       updateReportField: (field, value) =>
@@ -582,14 +696,18 @@ export const useNorthstarPhase3Store = create<NorthstarPhase3State>()(
 
       submitReportForReview: () => {
         const s = get();
-        const rubric = evaluateFeasibilityReport(s.report, s);
+        const blocks = s.reportBlocks ?? EMPTY_REPORT_BLOCKS;
+        const rubric = evaluateReportBlocks(blocks);
         const nextStatus: FeasibilityReportData['approvalStatus'] = rubric.approved
           ? 'Approved'
           : 'Revision Requested';
         set((prev) => ({
           reportSubmitted: true,
           reportRubric: rubric,
-          report: { ...prev.report, approvalStatus: nextStatus },
+          report: {
+            ...syncReportFromBlocks(prev.report, blocks),
+            approvalStatus: nextStatus,
+          },
           scene: rubric.approved ? 8 : 7,
           unlockedScenes: Array.from(
             new Set([...prev.unlockedScenes, 7, ...(rubric.approved ? [8] : [])])
@@ -599,26 +717,57 @@ export const useNorthstarPhase3Store = create<NorthstarPhase3State>()(
       },
 
       unlockScene: (scene) =>
-        set((s) => ({
-          scene,
-          unlockedScenes: Array.from(new Set([...s.unlockedScenes, scene])) as Phase3Scene[],
-        })),
+        set((s) => {
+          const allowed = computePhase3SequentialUnlockedScenes(s);
+          if (!allowed.includes(scene) && !s.unlockedScenes.includes(scene)) {
+            return s;
+          }
+          return {
+            scene,
+            unlockedScenes: Array.from(new Set([...s.unlockedScenes, scene])) as Phase3Scene[],
+          };
+        }),
 
       resetPhase3: () =>
         set((s) => ({
           ...INITIAL_PHASE3_DATA,
           phase3Locked: s.phase3Locked,
+          phase4Locked: s.phase4Locked,
           phase3Active: s.phase3Active,
         })),
     }),
     {
       name: 'northstar-3d-phase3-v1',
       storage: simZustandStorage,
-      version: 2,
-      migrate: (persisted: unknown) => {
+      version: 3,
+      migrate: (persisted: unknown, version: number) => {
         const state = (persisted ?? {}) as Record<string, unknown>;
-        return { ...state, phase3Locked: false, phase4Locked: false };
+        if (version < 3) {
+          // Reset legacy Phase 3 question/report answers cleanly to the new 30-item Master Guide bank
+          return {
+            ...INITIAL_PHASE3_DATA,
+            charterReviewChecks: Array.isArray(state.charterReviewChecks) ? state.charterReviewChecks : [],
+            viewedConcepts: Array.isArray(state.viewedConcepts) ? state.viewedConcepts : [],
+            opportunityMatrix: state.opportunityMatrix ?? INITIAL_OPPORTUNITY_MATRIX,
+            modelSelections: state.modelSelections ?? {},
+            modelJustifications: state.modelJustifications ?? {},
+            costCalc: state.costCalc ?? INITIAL_PHASE3_DATA.costCalc,
+            prioritization: state.prioritization ?? INITIAL_PRIORITIZATION,
+            notes: Array.isArray(state.notes) ? state.notes : [],
+            phase3Active: Boolean(state.phase3Active),
+            phase3Locked: false,
+            phase4Locked: false,
+          };
+        }
+        return {
+          ...INITIAL_PHASE3_DATA,
+          ...state,
+          reportBlocks: state.reportBlocks ?? EMPTY_REPORT_BLOCKS,
+        };
       },
     }
   )
 );
+
+// Re-export model task list helper for consumers
+export { PHASE3_MODEL_TASKS };

@@ -77,6 +77,7 @@ import {
 import {
   PHASE3_DECISIONS,
   PHASE3_MCQS,
+  PHASE3_REPORT_BLOCKS,
   SAMPLE_FEASIBILITY_REPORT,
 } from '../data/northstarPhase3Data';
 import {
@@ -161,13 +162,13 @@ const PHASE3_SCENES: {
   subtitle: string;
   drawer: Phase3DrawerMode;
 }[] = [
-  { scene: 1, code: 'Scene 01', title: 'Charter Handoff', subtitle: 'Objectives & MCQ 1', drawer: 'ravi_charter_handoff' },
-  { scene: 2, code: 'Scene 02', title: 'Ankit Rao · AI Lab', subtitle: '9 Concepts & MCQ 2', drawer: 'ankit_concepts' },
-  { scene: 3, code: 'Scene 03', title: 'Opportunity Matrix', subtitle: '4×5 Assessment (30 pts)', drawer: 'opportunity_matrix' },
-  { scene: 4, code: 'Scene 04', title: 'Models & Cost Calc', subtitle: 'Model A/B/C & MCQ 3', drawer: 'model_economics' },
-  { scene: 5, code: 'Scene 05', title: 'Workflow vs Agent', subtitle: 'Arch, MCQ 4 & Dec 1', drawer: 'architecture_choice' },
-  { scene: 6, code: 'Scene 06', title: 'Risk & Prioritization', subtitle: 'Matrix, MCQ 5 & Dec 2-3', drawer: 'feasibility_prioritization' },
-  { scene: 7, code: 'Scene 07', title: 'Feasibility Report', subtitle: '16-Field Report (30 pts)', drawer: 'feasibility_report' },
+  { scene: 1, code: 'Scene 01', title: 'Charter Handoff', subtitle: 'Inputs & Q1', drawer: 'ravi_charter_handoff' },
+  { scene: 2, code: 'Scene 02', title: 'Ankit Rao · AI Lab', subtitle: '9 Concepts & Q2–Q5', drawer: 'ankit_concepts' },
+  { scene: 3, code: 'Scene 03', title: 'Opportunity Matrix', subtitle: 'Guided & Q11–Q14', drawer: 'opportunity_matrix' },
+  { scene: 4, code: 'Scene 04', title: 'Models & Cost Calc', subtitle: 'A/B/C & Q6–Q10', drawer: 'model_economics' },
+  { scene: 5, code: 'Scene 05', title: 'Architecture Lab', subtitle: 'I–L–O & Q15–Q19', drawer: 'architecture_choice' },
+  { scene: 6, code: 'Scene 06', title: 'Constraints & Decisions', subtitle: 'Priorities & Q20–Q27', drawer: 'feasibility_prioritization' },
+  { scene: 7, code: 'Scene 07', title: 'Feasibility Report', subtitle: '3 Blocks · Q28–Q30 (30 pts)', drawer: 'feasibility_report' },
   { scene: 8, code: 'Scene 08', title: 'Solution Approval', subtitle: 'Scorecard & PDF', drawer: 'phase3_complete' },
 ];
 
@@ -1117,27 +1118,27 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <span>MCQs</span>
-                  <p className="text-lg font-bold">{p3Totals.mcqPoints} / 25</p>
+                  <span>Fundamentals (Q1–Q10)</span>
+                  <p className="text-lg font-bold">{p3Totals.fundamentalsPoints} / 25</p>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <span>Opportunity Matrix</span>
-                  <p className="text-lg font-bold">{p3Totals.matrixPoints} / 30</p>
+                  <span>Opp. &amp; Arch (Q11–Q20)</span>
+                  <p className="text-lg font-bold">{p3Totals.opportunityArchPoints} / 30</p>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <span>Decisions</span>
+                  <span>Decisions (Q21–Q27)</span>
                   <p className="text-lg font-bold">{p3Totals.decisionPoints} / 15</p>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <span>Feasibility Report</span>
+                  <span>Feasibility Report (Q28–Q30)*</span>
                   <p className="text-lg font-bold">{p3Totals.reportPoints} / 30</p>
                 </div>
               </div>
             </div>
 
-            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3">
+            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-4">
               <h2 className="text-sm font-bold text-[#064E3B]">
-                Phase 3 MCQ &amp; Managerial Decision Answer Keys
+                Phase 3 Answer Keys &amp; Report Rubrics (Trainer Only · 30 Items · 100 Marks)
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                 {PHASE3_MCQS.map((m) => (
@@ -1156,6 +1157,22 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                     </p>
                     <p className="text-slate-700">{d.options[d.correct]}</p>
                     <p className="text-slate-500">{d.feedback}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="space-y-3 pt-2 border-t border-slate-200">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F766E]">
+                  AI Feasibility Report Structured Response Rubrics (Q28–Q30 · 30 Marks)
+                </h3>
+                {PHASE3_REPORT_BLOCKS.map((b) => (
+                  <div key={b.id} className="border border-emerald-200 bg-emerald-50/40 rounded-xl p-3.5 text-xs space-y-1.5">
+                    <p className="font-bold text-[#064E3B]">{b.title} ({b.maxPoints} marks)</p>
+                    <p className="text-slate-700"><strong>Example strong response:</strong> {b.exampleStrongResponse}</p>
+                    <ul className="list-disc pl-4 text-[11px] text-slate-600">
+                      {b.trainerRubric.map((r) => (
+                        <li key={r.label}>{r.label} ({r.points})</li>
+                      ))}
+                    </ul>
                   </div>
                 ))}
               </div>

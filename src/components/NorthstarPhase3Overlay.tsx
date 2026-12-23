@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -30,13 +30,16 @@ import {
   PHASE3_MCQS,
   PHASE3_MODEL_TASKS,
   PHASE3_OPPORTUNITY_ACTIVITIES,
+  PHASE3_REPORT_BLOCKS,
   PHASE3_TECHNOLOGY_OPTIONS,
+  Phase3Decision,
   Phase3Mcq,
   Phase3McqOptionKey,
 } from '../data/northstarPhase3Data';
 import { PHASE1_PROCESS_MAP_ROWS } from '../data/northstarPhase1Data';
+import { isCohortPhaseUnlocked, subscribeCohortState } from '../store/cohortSync';
 import { useNorthstarPhase1Store } from '../store/useNorthstarPhase1Store';
-import { useNorthstarPhase2Store } from '../store/useNorthstarPhase2Store';
+import { getPhase1ContinuitySummary, useNorthstarPhase2Store } from '../store/useNorthstarPhase2Store';
 import {
   computePhase3Costs,
   computePhase3Totals,
@@ -52,12 +55,19 @@ const Phase3McqCard: React.FC<{ q: Phase3Mcq }> = ({ q }) => {
   const submitMcq = useNorthstarPhase3Store((s) => s.submitMcq);
   const picked = ans?.latestAttempt ?? null;
   const ok = ans?.isCorrectLatest ?? false;
+  const earned = ok
+    ? ans?.isCorrectFirstTry
+      ? q.points
+      : q.points > 1
+        ? Math.max(1, q.points - 1)
+        : 1
+    : 0;
 
   return (
     <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[10px] font-mono uppercase tracking-wider font-bold text-[#0F766E]">
-          {q.title} · {q.points} pts · {q.competencyLabel}
+          {q.title} · {q.points} {q.points === 1 ? 'pt' : 'pts'} · {q.competencyLabel}
         </span>
         {ans && (
           <span
@@ -65,7 +75,7 @@ const Phase3McqCard: React.FC<{ q: Phase3Mcq }> = ({ q }) => {
               ok ? 'bg-emerald-100 text-[#064E3B]' : 'bg-amber-100 text-amber-800'
             }`}
           >
-            {ok ? (ans.isCorrectFirstTry ? `+${q.points} pts` : `+${Math.max(3, q.points - 1)} pts`) : 'Revise'}
+            {ok ? `+${earned} ${earned === 1 ? 'pt' : 'pts'}` : 'Revise'}
           </span>
         )}
       </div>
@@ -96,9 +106,72 @@ const Phase3McqCard: React.FC<{ q: Phase3Mcq }> = ({ q }) => {
           );
         })}
       </div>
-      {ans && (
+      {ans && picked && (
         <p className={`text-[11px] font-medium ${ok ? 'text-[#064E3B]' : 'text-amber-800'}`}>
-          {ok ? q.correctFeedback : q.incorrectFeedback}
+          {ok ? q.correctFeedback : q.optionExplanations[picked]}
+        </p>
+      )}
+    </div>
+  );
+};
+
+const Phase3DecisionCard: React.FC<{ dec: Phase3Decision }> = ({ dec }) => {
+  const ans = useNorthstarPhase3Store((s) => s.decisionAnswers[dec.id]);
+  const submitDecision = useNorthstarPhase3Store((s) => s.submitDecision);
+  const picked = ans?.latestAttempt ?? null;
+  const ok = ans?.isCorrectLatest ?? false;
+  const earned = ok
+    ? ans?.isCorrectFirstTry
+      ? dec.points
+      : dec.points > 1
+        ? Math.max(1, dec.points - 1)
+        : 1
+    : 0;
+
+  return (
+    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[10px] font-mono font-bold uppercase text-[#0F766E]">
+          {dec.title} · {dec.points} {dec.points === 1 ? 'pt' : 'pts'} · {dec.competencyLabel}
+        </span>
+        {ans && (
+          <span
+            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+              ok ? 'bg-emerald-100 text-[#064E3B]' : 'bg-amber-100 text-amber-800'
+            }`}
+          >
+            {ok ? `+${earned} ${earned === 1 ? 'pt' : 'pts'}` : 'Revise'}
+          </span>
+        )}
+      </div>
+      <p className="text-xs font-bold text-slate-900">{dec.prompt}</p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+        {(['A', 'B', 'C', 'D'] as Phase3McqOptionKey[]).map((key) => {
+          const isSel = picked === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => submitDecision(dec.id, key)}
+              className={`text-left p-2.5 rounded-lg border text-xs flex items-start gap-2 cursor-pointer transition-colors ${
+                isSel
+                  ? ok
+                    ? 'bg-emerald-50 border-[#064E3B] text-[#064E3B] font-semibold'
+                    : 'bg-amber-50 border-amber-400 text-amber-950 font-semibold'
+                  : 'bg-white border-slate-200 hover:border-[#0F766E] text-slate-800'
+              }`}
+            >
+              <span className="w-4 h-4 rounded bg-slate-100 text-[10px] font-bold flex items-center justify-center shrink-0">
+                {key}
+              </span>
+              <span>{dec.options[key]}</span>
+            </button>
+          );
+        })}
+      </div>
+      {ans && picked && (
+        <p className={`text-[11px] font-medium ${ok ? 'text-[#064E3B]' : 'text-amber-800'}`}>
+          {ok ? dec.feedback : dec.optionExplanations[picked]}
         </p>
       )}
     </div>
@@ -110,7 +183,7 @@ export const NorthstarPhase3Overlay: React.FC = () => {
   const learnerName =
     useSimulationStore((s) => s.playerCustomization.displayName) || 'PM Learner';
   const interactWithCharacter = useSimulationStore((s) => s.interactWithCharacter);
-  const walkToPoint = useWalkToSafe();
+  const walkToPoint = useSimulationStore((s) => s.walkToPoint);
 
   const p1 = useNorthstarPhase1Store();
   const p2 = useNorthstarPhase2Store();
@@ -126,8 +199,45 @@ export const NorthstarPhase3Overlay: React.FC = () => {
   const [refTab, setRefTab] = useState<'p3_notes' | 'p1_p2_ref'>('p3_notes');
   const [showRefRecommendations, setShowRefRecommendations] = useState(false);
   const [previewReport, setPreviewReport] = useState(false);
+  const [, setCohortTick] = useState(0);
+  const [pillTopOffset, setPillTopOffset] = useState<number>(96);
+
+  useEffect(() => subscribeCohortState(() => setCohortTick((v) => v + 1)), []);
+
+  useEffect(() => {
+    if (activeProject !== 'northstar' || !p3.phase3Active || p4Active || p5Active) return;
+    const measureHud = () => {
+      const topBar = document.querySelector('[data-hud-top-bar]');
+      const objBanner = document.querySelector('[data-testid="hud-current-objective"]');
+      const barBottom = topBar ? topBar.getBoundingClientRect().bottom : 0;
+      const objBottom = objBanner ? objBanner.getBoundingClientRect().bottom : 0;
+      const maxBottom = Math.max(barBottom, objBottom);
+      setPillTopOffset(maxBottom > 0 ? Math.ceil(maxBottom + 12) : 96);
+    };
+    measureHud();
+    window.addEventListener('resize', measureHud);
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measureHud) : null;
+    const topBarEl = document.querySelector('[data-hud-top-bar]');
+    if (observer && topBarEl) observer.observe(topBarEl);
+    return () => {
+      window.removeEventListener('resize', measureHud);
+      observer?.disconnect();
+    };
+  }, [activeProject, p3.phase3Active, p3.scene, p4Active, p5Active]);
 
   if (activeProject !== 'northstar' || !p3.phase3Active || p4Active || p5Active) return null;
+
+  const p1Continuity = p1.processMapSubmitted || p1.notes.length > 0 ? p1 : getPhase1ContinuitySummary();
+  const phase4CohortUnlocked = isCohortPhaseUnlocked(4);
+  const p4LockedByInstructor = p3.phase4Locked || p4Locked || !phase4CohortUnlocked;
+  const canEnterPhase4 =
+    p3.unlockedScenes.includes(8) &&
+    Boolean(p3.reportRubric?.approved) &&
+    !p4LockedByInstructor;
+  const phase4BlockReason = !p3.unlockedScenes.includes(8) || !p3.reportRubric?.approved
+    ? 'Complete and approve your Feasibility Report (Scene 08) to unlock Phase 4'
+    : 'Waiting for your instructor to unlock Phase 4';
 
   const toast = (msg: string) => {
     setSavedToast(msg);
@@ -161,32 +271,36 @@ export const NorthstarPhase3Overlay: React.FC = () => {
 
   const nextLabel =
     p3.scene === 1
-      ? 'Meet Ravi Menon (Discovery Handoff)'
+      ? 'Charter Handoff & Q1'
       : p3.scene === 2
-        ? 'Meet Ankit Rao (AI Lab Concepts)'
+        ? 'Ankit Concepts & Q2–Q5'
         : p3.scene === 3
-          ? 'AI Opportunity Assessment Matrix'
+          ? 'Opportunity Matrix & Q11–Q14'
           : p3.scene === 4
-            ? 'Model Selection & AI Cost Calculator'
+            ? 'Models, Cost Calc & Q6–Q10'
             : p3.scene === 5
-              ? 'AI Workflow vs. Agent Architecture'
+              ? 'Architecture Lab & Q15–Q19'
               : p3.scene === 6
-                ? 'Feasibility, Risk & Prioritization'
+                ? 'Feasibility & Decisions (Q20–Q27)'
                 : p3.scene === 7
-                  ? 'Build AI Feasibility Report (PM Desk)'
+                  ? 'Feasibility Report (Q28–Q30)'
                   : 'View Phase 3 Scorecard & PDF';
 
   return (
     <>
       {p3.phase3Paused && (
-        <div className="fixed top-14 inset-x-0 z-40 bg-amber-400 text-slate-950 px-4 py-1.5 text-xs font-bold flex items-center justify-center gap-2 shadow">
+        <div className="fixed top-0 inset-x-0 z-50 bg-amber-400 text-slate-950 px-4 py-1.5 text-xs font-bold flex items-center justify-center gap-2 shadow">
           <PauseCircle className="w-4 h-4" />
           Phase 3 Paused by Instructor — Please wait for the facilitator to resume.
         </div>
       )}
 
-      {/* Non-overlapping Top-Center Phase 3 Pill */}
-      <div className="fixed top-16 sm:top-[68px] left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-3xl flex flex-wrap items-center justify-center gap-2 bg-white/95 backdrop-blur-md border border-[#064E3B]/20 shadow-lg rounded-2xl px-3 py-1.5">
+      {/* Docked Phase 3 Pill — dynamically offset below HUD / CURRENT OBJECTIVE (DEF-P3-001) */}
+      <div
+        data-testid="phase3-action-pill"
+        style={{ top: `${pillTopOffset}px` }}
+        className="fixed left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100vw-1.5rem)] flex flex-wrap items-center justify-center gap-2 bg-white/95 backdrop-blur-md border border-[#064E3B]/20 shadow-lg rounded-2xl px-3 py-1.5"
+      >
         <span className="px-2.5 py-1 rounded-lg bg-[#064E3B] text-[#FFD43B] text-[11px] font-bold">
           Phase 3 · Scene 0{p3.scene}
         </span>
@@ -217,19 +331,24 @@ export const NorthstarPhase3Overlay: React.FC = () => {
         >
           Phase 2
         </button>
-        {!p4Locked && (
-          <button
-            type="button"
-            onClick={() => {
-              p3.closeDrawer();
-              useNorthstarPhase4Store.getState().enterPhase4();
-            }}
-            className="px-3 py-1 rounded-lg bg-[#064E3B] text-[#FFD43B] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-          >
-            Go to Phase 4
-            <ArrowRight className="w-3 h-3" />
-          </button>
-        )}
+        <button
+          type="button"
+          disabled={!canEnterPhase4}
+          title={canEnterPhase4 ? 'Go to Phase 4' : phase4BlockReason}
+          onClick={() => {
+            if (!canEnterPhase4) return;
+            p3.closeDrawer();
+            useNorthstarPhase4Store.getState().enterPhase4();
+          }}
+          className={`px-3 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 ${
+            canEnterPhase4
+              ? 'bg-[#064E3B] text-[#FFD43B] cursor-pointer'
+              : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+          }`}
+        >
+          Go to Phase 4
+          <ArrowRight className="w-3 h-3" />
+        </button>
       </div>
 
       {/* Interactive Modal Drawer */}
@@ -240,16 +359,16 @@ export const NorthstarPhase3Overlay: React.FC = () => {
             <div className="px-5 py-3.5 bg-[#064E3B] text-white flex items-center justify-between gap-3 shrink-0">
               <div>
                 <span className="text-[10px] font-mono uppercase tracking-wider text-[#FFD43B]">
-                  Northstar Bank · Phase 3 — AI Feasibility &amp; Solution Discovery
+                  Northstar Bank · Phase 3 — AI Feasibility &amp; Solution Discovery (30 Items · 100 Marks)
                 </span>
                 <h2 className="text-base font-bold">
-                  {p3.activeDrawer === 'ravi_charter_handoff' && 'Scene 01 · From Project Charter to Technical Discovery'}
-                  {p3.activeDrawer === 'ankit_concepts' && 'Scene 02 · AI Lab — Meet Ankit Rao (Tech Concepts)'}
-                  {p3.activeDrawer === 'opportunity_matrix' && 'Scene 03 · AI Opportunity Assessment Matrix (30 pts)'}
-                  {p3.activeDrawer === 'model_economics' && 'Scene 04 · AI Model Selection & Cost Calculator'}
-                  {p3.activeDrawer === 'architecture_choice' && 'Scene 05 · AI Workflow vs. AI Agent Architecture'}
-                  {p3.activeDrawer === 'feasibility_prioritization' && 'Scene 06 · Constraints, Risk & Prioritization Matrix'}
-                  {p3.activeDrawer === 'feasibility_report' && 'Scene 07 · AI Feasibility & Solution Recommendation Builder'}
+                  {p3.activeDrawer === 'ravi_charter_handoff' && 'Scene 01 · Charter Handoff & Discovery (Q1)'}
+                  {p3.activeDrawer === 'ankit_concepts' && 'Scene 02 · AI Lab — Core Concepts (Q2–Q5)'}
+                  {p3.activeDrawer === 'opportunity_matrix' && 'Scene 03 · Guided Opportunity Matrix & Assessment (Q11–Q14)'}
+                  {p3.activeDrawer === 'model_economics' && 'Scene 04 · Model Selection, Cost Calculator & Economics (Q6–Q10)'}
+                  {p3.activeDrawer === 'architecture_choice' && 'Scene 05 · Conceptual Architecture & Safety Routing (Q15–Q19)'}
+                  {p3.activeDrawer === 'feasibility_prioritization' && 'Scene 06 · Constraints, Prioritization & Decisions (Q20–Q27)'}
+                  {p3.activeDrawer === 'feasibility_report' && 'Scene 07 · AI Feasibility Report Builder (Q28–Q30)'}
                   {p3.activeDrawer === 'ravi_ankit_presentation' && 'Scene 08 · Present Recommendation to Ravi & Ankit'}
                   {p3.activeDrawer === 'phase3_complete' && 'Scene 08 · Phase 3 Complete & Deliverables'}
                   {p3.activeDrawer === 'p3_notes_drawer' && 'Phase 3 Notes & Phase 1–2 Continuity Reference'}
@@ -273,29 +392,31 @@ export const NorthstarPhase3Overlay: React.FC = () => {
 
             {/* Body */}
             <div className="p-5 overflow-y-auto space-y-4 flex-1 text-slate-800">
-              {/* SCENE 01 */}
+              {/* SCENE 01: CHARTER HANDOFF + Q1 */}
               {p3.activeDrawer === 'ravi_charter_handoff' && (() => {
-                const mcq1 = PHASE3_MCQS.find((m) => m.id === 'p3_mcq1')!;
+                const s1Mcqs = PHASE3_MCQS.filter((m) => m.scene === 1);
                 const checks = [
                   { id: 'obj', label: 'Business objectives: Reduce manual effort & wait times while preserving quality' },
-                  { id: 'bot', label: 'Operational bottlenecks: 165m waiting vs 17m active work in routine complaints' },
-                  { id: 'scp', label: 'Proposed scope: Classification, txn lookup, SOP retrieval, draft replies, human approvals' },
-                  { id: 'cmp', label: 'Compliance constraints: Mandatory human fraud judgment (SOP-FRD-901) & PII protection' },
-                  { id: 'out', label: 'Expected outcomes: Measurable turnaround, cost, accuracy & compliance metrics' },
+                  { id: 'bot', label: 'Operational evidence: 165m waiting vs 17m active work in routine example (not portfolio average)' },
+                  { id: 'scp', label: 'Chartered scope: No core banking rebuild; mandatory human oversight on fraud/financials' },
+                  { id: 'cmp', label: 'Dependencies: Transaction API access unconfirmed; SOP versions & accuracy require validation' },
+                  { id: 'out', label: 'Outcomes: Measurable turnaround, cost per complaint, accuracy & compliance metrics' },
                 ];
-                const ready = Boolean(p3.mcqAnswers.p3_mcq1?.isCorrectLatest) && p3.charterReviewChecks.length >= 3;
+                const ready =
+                  p3.charterReviewChecks.length >= 3 &&
+                  s1Mcqs.every((m) => Boolean(p3.mcqAnswers[m.id]?.isCorrectLatest));
                 return (
                   <div className="space-y-4">
                     <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 text-xs space-y-1.5">
                       <p className="font-bold text-[#064E3B]">Ravi Menon · Delivery Head Cabin:</p>
                       <p>
-                        “Your project charter has been approved. However, we still haven’t answered the most important technical question: where exactly should we use AI? Work with Ankit Rao, our Technical Lead, and investigate how technology can improve the complaint-handling process. Remember, Northstar is not paying us to use AI—they are paying us to solve a business problem.”
+                        “Your project charter is approved. Now work with Ankit Rao to evaluate where AI, deterministic APIs, and human judgment fit—without assuming production access or skipping mandatory controls.”
                       </p>
                     </div>
 
                     <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs">
                       <p className="font-bold text-slate-900">
-                        Review Your Approved Project Charter &amp; Confirm Key Inputs ({p3.charterReviewChecks.length}/5):
+                        Confirm Charter Inputs (Guided Check: {p3.charterReviewChecks.length}/5 · min 3 required):
                       </p>
                       {checks.map((c) => {
                         const checked = p3.charterReviewChecks.includes(c.id);
@@ -315,9 +436,14 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                       })}
                     </div>
 
-                    <Phase3McqCard q={mcq1} />
+                    {s1Mcqs.map((m) => (
+                      <Phase3McqCard key={m.id} q={m} />
+                    ))}
 
-                    <div className="flex justify-end pt-2 border-t border-slate-200">
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                      <span className="text-xs text-slate-500">
+                        Checks: {p3.charterReviewChecks.length}/3 · Align Q1 to visit the AI Lab.
+                      </span>
                       <button
                         type="button"
                         disabled={!ready}
@@ -338,22 +464,23 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                 );
               })()}
 
-              {/* SCENE 02 */}
+              {/* SCENE 02: 9 CONCEPTS + Q2–Q5 */}
               {p3.activeDrawer === 'ankit_concepts' && (() => {
-                const mcq2 = PHASE3_MCQS.find((m) => m.id === 'p3_mcq2')!;
-                const ready = Boolean(p3.mcqAnswers.p3_mcq2?.isCorrectLatest);
+                const s2Mcqs = PHASE3_MCQS.filter((m) => m.scene === 2);
+                const solved = s2Mcqs.filter((m) => Boolean(p3.mcqAnswers[m.id]?.isCorrectLatest)).length;
+                const ready = solved === s2Mcqs.length;
                 return (
                   <div className="space-y-4">
                     <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 text-xs space-y-1">
                       <p className="font-bold text-[#064E3B]">Ankit Rao · Technical Lead (AI Lab):</p>
                       <p>
-                        “Before we decide what to build, we need to understand the capabilities of the technologies available to us. Not every business problem requires an AI agent. Some problems are better solved using APIs, rules or traditional automation.”
+                        “Before choosing a solution, verify the fundamentals: LLMs handle language, deterministic APIs supply authoritative records, and synthetic demos never prove production permissions.”
                       </p>
                     </div>
 
                     <div className="space-y-2">
                       <p className="text-xs font-bold text-slate-900">
-                        Core AI &amp; Systems Concepts (Click cards to review: {p3.viewedConcepts.length}/9)
+                        Core AI &amp; Systems Concepts (Guided Reference — not extra scored items: {p3.viewedConcepts.length}/9)
                       </p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                         {PHASE3_CONCEPT_CARDS.map((card) => {
@@ -378,9 +505,12 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                       </div>
                     </div>
 
-                    <Phase3McqCard q={mcq2} />
+                    {s2Mcqs.map((m) => (
+                      <Phase3McqCard key={m.id} q={m} />
+                    ))}
 
-                    <div className="flex justify-end pt-2 border-t border-slate-200">
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                      <span className="text-xs text-slate-500">Aligned: {solved}/{s2Mcqs.length} (Q2–Q5)</span>
                       <button
                         type="button"
                         disabled={!ready}
@@ -400,163 +530,78 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                 );
               })()}
 
-              {/* SCENE 03: OPPORTUNITY ASSESSMENT MATRIX */}
+              {/* SCENE 03: GUIDED OPPORTUNITY MATRIX + Q11–Q14 */}
               {p3.activeDrawer === 'opportunity_matrix' && (() => {
-                const ready = PHASE3_OPPORTUNITY_ACTIVITIES.every((a) => {
-                  const r = p3.opportunityMatrix[a.id];
-                  return r.technologies.length > 0 && Boolean(r.humanInvolvement);
-                });
+                const s3Mcqs = PHASE3_MCQS.filter((m) => m.scene === 3);
+                const solved = s3Mcqs.filter((m) => Boolean(p3.mcqAnswers[m.id]?.isCorrectLatest)).length;
+                const ready = solved === s3Mcqs.length;
                 return (
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs">
                       <span>
-                        Matrix Score: <strong className="text-[#064E3B]">{totals.matrixPoints} / 30 pts</strong> (Alternative defensible combinations accepted)
+                        <strong>Guided Workspace</strong> (not separately scored) — Assessment points come from <strong>Q11–Q14 (12 marks)</strong> below.
                       </span>
                       <button
                         type="button"
                         onClick={() => setShowRefRecommendations((v) => !v)}
                         className="px-3 py-1 rounded-lg bg-white border border-slate-300 font-semibold cursor-pointer"
                       >
-                        {showRefRecommendations ? 'Hide Reference Guide' : 'View Reference Guide'}
+                        {showRefRecommendations ? 'Hide Stage Notes' : 'Show Stage Notes'}
                       </button>
                     </div>
 
                     {showRefRecommendations && (
                       <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 text-xs space-y-1">
-                        <p className="font-bold text-[#064E3B]">Reference Recommendations (not the only valid answers):</p>
+                        <p className="font-bold text-[#064E3B]">Stage Evidence Hints:</p>
                         {PHASE3_OPPORTUNITY_ACTIVITIES.map((a) => (
                           <p key={a.id}>
-                            • <strong>{a.activity}:</strong> {a.referenceRecommendation}
+                            • <strong>{a.activity}:</strong> {a.defaultDataRequired}
                           </p>
                         ))}
                       </div>
                     )}
 
-                    <div className="space-y-3">
+                    <div className="space-y-2.5">
                       {PHASE3_OPPORTUNITY_ACTIVITIES.map((act) => {
                         const row = p3.opportunityMatrix[act.id];
                         return (
-                          <div key={act.id} className="border border-slate-200 rounded-xl p-3.5 space-y-2.5 text-xs bg-slate-50/50">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="font-bold text-slate-900 text-sm">{act.activity}</span>
-                              <div className="flex flex-wrap gap-2 text-[11px]">
-                                {(
-                                  [
-                                    ['repetitive', 'Repetitive'],
-                                    ['requiresReasoning', 'Reasoning'],
-                                    ['dataAvailable', 'Data Ready'],
-                                    ['predefinedRules', 'Rules'],
-                                    ['humanJudgmentNeeded', 'Human Judgment'],
-                                  ] as const
-                                ).map(([key, lbl]) => (
-                                  <label key={key} className="inline-flex items-center gap-1 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      checked={Boolean(row[key])}
-                                      onChange={(e) => p3.updateOpportunityRow(act.id, { [key]: e.target.checked })}
-                                    />
-                                    <span>{lbl}</span>
-                                  </label>
-                                ))}
-                              </div>
-                            </div>
-
-                            <div>
-                              <span className="text-[11px] font-semibold text-slate-600 block mb-1">
-                                Technology Approach (Select one or combine):
-                              </span>
-                              <div className="flex flex-wrap gap-1.5">
-                                {PHASE3_TECHNOLOGY_OPTIONS.map((tech) => {
-                                  const active = row.technologies.includes(tech);
-                                  return (
-                                    <button
-                                      key={tech}
-                                      type="button"
-                                      onClick={() => {
-                                        const next = active
-                                          ? row.technologies.filter((t) => t !== tech)
-                                          : [...row.technologies, tech];
-                                        p3.updateOpportunityRow(act.id, { technologies: next });
-                                      }}
-                                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
-                                        active
-                                          ? 'bg-[#064E3B] border-[#064E3B] text-white'
-                                          : 'bg-white border-slate-200 text-slate-700'
-                                      }`}
-                                    >
-                                      {tech}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                              <label className="space-y-1 sm:col-span-2">
-                                <span className="text-[11px] font-semibold text-slate-600">Data Required</span>
-                                <input
-                                  type="text"
-                                  value={row.dataRequired}
-                                  onChange={(e) => p3.updateOpportunityRow(act.id, { dataRequired: e.target.value })}
-                                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
-                                />
-                              </label>
-                              <label className="space-y-1">
-                                <span className="text-[11px] font-semibold text-slate-600">Human Involvement</span>
-                                <select
-                                  value={row.humanInvolvement}
-                                  onChange={(e) =>
-                                    p3.updateOpportunityRow(act.id, {
-                                      humanInvolvement: e.target.value as typeof row.humanInvolvement,
-                                    })
-                                  }
-                                  className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5"
-                                >
-                                  <option value="">Select...</option>
-                                  <option value="Minimal (Exception Only)">Minimal (Exception Only)</option>
-                                  <option value="Co-Pilot / Review">Co-Pilot / Review</option>
-                                  <option value="Mandatory Specialist Oversight">Mandatory Specialist Oversight</option>
-                                </select>
-                              </label>
-                              <div className="grid grid-cols-2 gap-1.5">
-                                <label className="space-y-1">
-                                  <span className="text-[11px] font-semibold text-slate-600">Feas. (1–5)</span>
-                                  <input
-                                    type="number"
-                                    min={1}
-                                    max={5}
-                                    value={row.feasibility}
-                                    onChange={(e) =>
-                                      p3.updateOpportunityRow(act.id, {
-                                        feasibility: Math.min(5, Math.max(1, Number(e.target.value) || 1)),
-                                      })
-                                    }
-                                    className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5"
-                                  />
-                                </label>
-                                <label className="space-y-1">
-                                  <span className="text-[11px] font-semibold text-slate-600">Value (1–5)</span>
-                                  <input
-                                    type="number"
-                                    min={1}
-                                    max={5}
-                                    value={row.businessValue}
-                                    onChange={(e) =>
-                                      p3.updateOpportunityRow(act.id, {
-                                        businessValue: Math.min(5, Math.max(1, Number(e.target.value) || 1)),
-                                      })
-                                    }
-                                    className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5"
-                                  />
-                                </label>
-                              </div>
+                          <div key={act.id} className="border border-slate-200 rounded-xl p-3 space-y-2 text-xs bg-slate-50/40">
+                            <span className="font-bold text-slate-900">{act.activity}</span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {PHASE3_TECHNOLOGY_OPTIONS.map((tech) => {
+                                const active = row.technologies.includes(tech);
+                                return (
+                                  <button
+                                    key={tech}
+                                    type="button"
+                                    onClick={() => {
+                                      const next = active
+                                        ? row.technologies.filter((t) => t !== tech)
+                                        : [...row.technologies, tech];
+                                      p3.updateOpportunityRow(act.id, { technologies: next });
+                                    }}
+                                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                                      active
+                                        ? 'bg-[#064E3B] border-[#064E3B] text-white'
+                                        : 'bg-white border-slate-200 text-slate-700'
+                                    }`}
+                                  >
+                                    {tech}
+                                  </button>
+                                );
+                              })}
                             </div>
                           </div>
                         );
                       })}
                     </div>
 
-                    <div className="flex justify-end pt-2 border-t border-slate-200">
+                    {s3Mcqs.map((m) => (
+                      <Phase3McqCard key={m.id} q={m} />
+                    ))}
+
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                      <span className="text-xs text-slate-500">Aligned: {solved}/{s3Mcqs.length} (Q11–Q14)</span>
                       <button
                         type="button"
                         disabled={!ready}
@@ -568,7 +613,7 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                           ready ? 'bg-[#FFD43B] text-slate-900 cursor-pointer' : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                         }`}
                       >
-                        Model Selection &amp; Cost Calculator (Scene 04)
+                        Models &amp; Cost Calculator (Scene 04)
                         <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -576,11 +621,11 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                 );
               })()}
 
-              {/* SCENE 04: MODEL SELECTION & AI COST CALCULATOR */}
+              {/* SCENE 04: MODELS, COST CALC + Q6–Q10 */}
               {p3.activeDrawer === 'model_economics' && (() => {
-                const mcq3 = PHASE3_MCQS.find((m) => m.id === 'p3_mcq3')!;
-                const allSelected = PHASE3_MODEL_TASKS.every((t) => Boolean(p3.modelSelections[t.id]));
-                const ready = allSelected && Boolean(p3.mcqAnswers.p3_mcq3?.isCorrectLatest);
+                const s4Mcqs = PHASE3_MCQS.filter((m) => m.scene === 4);
+                const solved = s4Mcqs.filter((m) => Boolean(p3.mcqAnswers[m.id]?.isCorrectLatest)).length;
+                const ready = solved === s4Mcqs.length;
                 return (
                   <div className="space-y-4">
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
@@ -598,12 +643,12 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                       ))}
                     </div>
 
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5 text-xs">
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs">
                       <p className="font-bold text-slate-900">
-                        Select &amp; Justify the Right Illustrative Model for Each Task:
+                        Guided Task Mapping Notes (Optional Scratchpad):
                       </p>
                       {PHASE3_MODEL_TASKS.map((task) => (
-                        <div key={task.id} className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center bg-white border border-slate-200 rounded-lg p-2.5">
+                        <div key={task.id} className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center bg-white border border-slate-200 rounded-lg p-2">
                           <span className="font-semibold">{task.label}</span>
                           <select
                             value={p3.modelSelections[task.id] ?? ''}
@@ -617,10 +662,10 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                           </select>
                           <input
                             type="text"
-                            placeholder="Brief rationale (risk, latency, cost)..."
+                            placeholder="Brief rationale..."
                             value={p3.modelJustifications[task.id] ?? ''}
                             onChange={(e) => p3.setModelJustification(task.id, e.target.value)}
-                            className="rounded-lg border border-slate-200 px-2.5 py-1.5"
+                            className="rounded-lg border border-slate-200 px-2 py-1.5"
                           />
                         </div>
                       ))}
@@ -628,12 +673,10 @@ export const NorthstarPhase3Overlay: React.FC = () => {
 
                     {/* Interactive AI Cost Calculator */}
                     <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-slate-900 flex items-center gap-1.5">
-                          <Calculator className="w-4 h-4 text-[#064E3B]" />
-                          Interactive AI Cost Calculator (Illustrative API Estimates Only)
-                        </span>
-                      </div>
+                      <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                        <Calculator className="w-4 h-4 text-[#064E3B]" />
+                        Interactive AI Cost Calculator (Token Spend Only — Fictional Illustrative Inputs)
+                      </span>
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                         {(
                           [
@@ -671,18 +714,21 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                           <p className="text-base font-bold font-mono text-slate-900">${costs.costPerComplaint.toFixed(4)}</p>
                         </div>
                         <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">
-                          <span className="text-[10px] text-[#064E3B]">Est. Monthly AI API Cost</span>
+                          <span className="text-[10px] text-[#064E3B]">Est. Monthly Token Cost</span>
                           <p className="text-base font-bold font-mono text-[#064E3B]">${costs.monthlyApiCost.toFixed(2)}</p>
                         </div>
                       </div>
                       <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
-                        Note: Illustrative API token cost is only one component of total solution cost. API integration, infrastructure, human review, and maintenance must also be considered.
+                        Token spend is only one component of total cost; integration, storage, monitoring, maintenance, and human review must also be evaluated.
                       </p>
                     </div>
 
-                    <Phase3McqCard q={mcq3} />
+                    {s4Mcqs.map((m) => (
+                      <Phase3McqCard key={m.id} q={m} />
+                    ))}
 
-                    <div className="flex justify-end pt-2 border-t border-slate-200">
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                      <span className="text-xs text-slate-500">Aligned: {solved}/{s4Mcqs.length} (Q6–Q10)</span>
                       <button
                         type="button"
                         disabled={!ready}
@@ -694,7 +740,7 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                           ready ? 'bg-[#FFD43B] text-slate-900 cursor-pointer' : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                         }`}
                       >
-                        Architecture: AI Workflow vs. Agent (Scene 05)
+                        Architecture Lab (Scene 05)
                         <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -702,44 +748,40 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                 );
               })()}
 
-              {/* SCENE 05: AI WORKFLOW VS AI AGENT */}
+              {/* SCENE 05: ARCHITECTURE LAB + Q15–Q19 */}
               {p3.activeDrawer === 'architecture_choice' && (() => {
-                const mcq4 = PHASE3_MCQS.find((m) => m.id === 'p3_mcq4')!;
-                const dec1 = PHASE3_DECISIONS.find((d) => d.id === 'p3_dec1')!;
-                const ans1 = p3.decisionAnswers[dec1.id];
-                const ready =
-                  Boolean(p3.mcqAnswers.p3_mcq4?.isCorrectLatest) &&
-                  Boolean(ans1?.isCorrectLatest);
+                const s5Mcqs = PHASE3_MCQS.filter((m) => m.scene === 5);
+                const solved = s5Mcqs.filter((m) => Boolean(p3.mcqAnswers[m.id]?.isCorrectLatest)).length;
+                const ready = solved === s5Mcqs.length;
 
                 return (
                   <div className="space-y-4">
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
                       <div className="border border-slate-200 rounded-xl p-3 bg-slate-50">
-                        <p className="font-bold text-slate-900">Option 1 · Traditional Automation</p>
-                        <p className="text-slate-600 mt-1">Fixed rules, structured inputs, and predetermined actions.</p>
+                        <p className="font-bold text-slate-900">Traditional Automation</p>
+                        <p className="text-slate-600 mt-1">Fixed rules, structured inputs, deterministic actions.</p>
                       </div>
                       <div className="border-2 border-[#064E3B] rounded-xl p-3 bg-emerald-50/40">
                         <p className="font-bold text-[#064E3B] flex items-center gap-1">
                           <GitBranch className="w-3.5 h-3.5" />
-                          Option 2 · Structured AI Workflow
+                          Structured AI Workflow
                         </p>
                         <p className="text-[11px] text-slate-700 mt-1">
-                          Complaint → AI Classify → Retrieve Txn → Retrieve SOP → Risk Decision → Human Review → Draft Response
+                          Predefined stages with controlled branching, grounded lookups, and human approvals.
                         </p>
                       </div>
                       <div className="border border-slate-200 rounded-xl p-3 bg-slate-50">
                         <p className="font-bold text-slate-900 flex items-center gap-1">
                           <Cpu className="w-3.5 h-3.5" />
-                          Option 3 · AI Agent
+                          Bounded AI Agent
                         </p>
-                        <p className="text-slate-600 mt-1">Selects approved tools and actions dynamically within constraints.</p>
+                        <p className="text-slate-600 mt-1">Allowlisted tool choice only where variable steps add demonstrated value.</p>
                       </div>
                     </div>
 
-                    {/* Conceptual Input -> Logic -> Output Builder */}
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5 text-xs">
                       <p className="font-bold text-slate-900">
-                        Conceptual Architecture Exercise (Organize components into Input → Logic → Output — no code/n8n yet):
+                        Guided Input → Logic → Output Canvas (Optional Scratchpad):
                       </p>
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                         {(
@@ -773,39 +815,12 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                       </div>
                     </div>
 
-                    <Phase3McqCard q={mcq4} />
+                    {s5Mcqs.map((m) => (
+                      <Phase3McqCard key={m.id} q={m} />
+                    ))}
 
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
-                      <span className="text-[10px] font-mono font-bold uppercase text-[#0F766E]">
-                        {dec1.title} · {dec1.points} pts
-                      </span>
-                      <p className="text-xs font-bold text-slate-900">{dec1.prompt}</p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                        {(['A', 'B', 'C', 'D'] as Phase3McqOptionKey[]).map((key) => (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => p3.submitDecision(dec1.id, key)}
-                            className={`text-left p-2.5 rounded-lg border text-xs cursor-pointer ${
-                              ans1?.latestAttempt === key
-                                ? ans1.isCorrectLatest
-                                  ? 'bg-emerald-50 border-[#064E3B] text-[#064E3B] font-semibold'
-                                  : 'bg-amber-50 border-amber-400 text-amber-950 font-semibold'
-                                : 'bg-white border-slate-200'
-                            }`}
-                          >
-                            <strong>{key}.</strong> {dec1.options[key]}
-                          </button>
-                        ))}
-                      </div>
-                      {ans1 && (
-                        <p className={`text-[11px] font-medium ${ans1.isCorrectLatest ? 'text-[#064E3B]' : 'text-amber-800'}`}>
-                          {ans1.isCorrectLatest ? dec1.feedback : dec1.incorrectFeedback}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex justify-end pt-2 border-t border-slate-200">
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                      <span className="text-xs text-slate-500">Aligned: {solved}/{s5Mcqs.length} (Q15–Q19)</span>
                       <button
                         type="button"
                         disabled={!ready}
@@ -817,7 +832,7 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                           ready ? 'bg-[#FFD43B] text-slate-900 cursor-pointer' : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                         }`}
                       >
-                        Constraints &amp; Prioritization Matrix (Scene 06)
+                        Constraints &amp; Decisions (Scene 06)
                         <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -825,17 +840,12 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                 );
               })()}
 
-              {/* SCENE 06: FEASIBILITY, RISK & PRIORITIZATION */}
+              {/* SCENE 06: CONSTRAINTS, PRIORITIZATION + Q20 + Q21–Q27 */}
               {p3.activeDrawer === 'feasibility_prioritization' && (() => {
-                const mcq5 = PHASE3_MCQS.find((m) => m.id === 'p3_mcq5')!;
-                const dec2 = PHASE3_DECISIONS.find((d) => d.id === 'p3_dec2')!;
-                const dec3 = PHASE3_DECISIONS.find((d) => d.id === 'p3_dec3')!;
-                const ans2 = p3.decisionAnswers[dec2.id];
-                const ans3 = p3.decisionAnswers[dec3.id];
-                const ready =
-                  Boolean(p3.mcqAnswers.p3_mcq5?.isCorrectLatest) &&
-                  Boolean(ans2?.isCorrectLatest) &&
-                  Boolean(ans3?.isCorrectLatest);
+                const s6Mcqs = PHASE3_MCQS.filter((m) => m.scene === 6);
+                const s6McqsOk = s6Mcqs.filter((m) => Boolean(p3.mcqAnswers[m.id]?.isCorrectLatest)).length;
+                const s6DecsOk = PHASE3_DECISIONS.filter((d) => Boolean(p3.decisionAnswers[d.id]?.isCorrectLatest)).length;
+                const ready = s6McqsOk === s6Mcqs.length && s6DecsOk === PHASE3_DECISIONS.length;
 
                 return (
                   <div className="space-y-4">
@@ -860,21 +870,20 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Interactive Prioritization Matrix */}
-                    <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
+                    <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5 text-xs">
                       <p className="font-bold text-slate-900">
-                        Score Each Opportunity (1–5) — Business Value vs. Technical Feasibility (Estimates Only)
+                        Guided Prioritization Estimates (1–5 — not separately scored):
                       </p>
                       <div className="overflow-x-auto">
-                        <table className="w-full text-left min-w-[600px]">
+                        <table className="w-full text-left min-w-[580px]">
                           <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
                             <tr>
                               <th className="p-2">Activity</th>
-                              <th className="p-2">Value (1–5)</th>
-                              <th className="p-2">Feasibility (1–5)</th>
-                              <th className="p-2">Complexity (1–5)</th>
-                              <th className="p-2">Risk (1–5)</th>
-                              <th className="p-2">Data Ready (1–5)</th>
+                              <th className="p-2">Value</th>
+                              <th className="p-2">Feasibility</th>
+                              <th className="p-2">Complexity</th>
+                              <th className="p-2">Risk</th>
+                              <th className="p-2">Data Ready</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-200">
@@ -897,7 +906,7 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                                             [k]: Math.min(5, Math.max(1, Number(e.target.value) || 1)),
                                           })
                                         }
-                                        className="w-14 rounded border border-slate-200 px-2 py-1 text-center font-mono"
+                                        className="w-12 rounded border border-slate-200 px-1.5 py-1 text-center font-mono"
                                       />
                                     </td>
                                   ))}
@@ -907,66 +916,25 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                           </tbody>
                         </table>
                       </div>
-
-                      {/* Business Value vs Technical Feasibility Summary */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-                        {PHASE3_OPPORTUNITY_ACTIVITIES.map((act) => {
-                          const sc = p3.prioritization[act.id];
-                          const quad =
-                            sc.businessValue >= 4 && sc.technicalFeasibility >= 4
-                              ? 'Quick Win / High Priority'
-                              : sc.businessValue >= 4
-                                ? 'Strategic (Validate Deps)'
-                                : 'Lower Priority';
-                          return (
-                            <div key={act.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px]">
-                              <p className="font-bold text-[#064E3B]">{act.activity.split('. ')[1]}</p>
-                              <p className="font-mono text-[10px]">V:{sc.businessValue} · F:{sc.technicalFeasibility} · R:{sc.risk}</p>
-                              <p className="text-[#0F766E] font-semibold mt-0.5">{quad}</p>
-                            </div>
-                          );
-                        })}
-                      </div>
                     </div>
 
-                    {[dec2, dec3].map((dec) => {
-                      const ans = p3.decisionAnswers[dec.id];
-                      return (
-                        <div key={dec.id} className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
-                          <span className="text-[10px] font-mono font-bold uppercase text-[#0F766E]">
-                            {dec.title} · {dec.points} pts
-                          </span>
-                          <p className="text-xs font-bold text-slate-900">{dec.prompt}</p>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                            {(['A', 'B', 'C', 'D'] as Phase3McqOptionKey[]).map((key) => (
-                              <button
-                                key={key}
-                                type="button"
-                                onClick={() => p3.submitDecision(dec.id, key)}
-                                className={`text-left p-2.5 rounded-lg border text-xs cursor-pointer ${
-                                  ans?.latestAttempt === key
-                                    ? ans.isCorrectLatest
-                                      ? 'bg-emerald-50 border-[#064E3B] text-[#064E3B] font-semibold'
-                                      : 'bg-amber-50 border-amber-400 text-amber-950 font-semibold'
-                                    : 'bg-white border-slate-200'
-                                }`}
-                              >
-                                <strong>{key}.</strong> {dec.options[key]}
-                              </button>
-                            ))}
-                          </div>
-                          {ans && (
-                            <p className={`text-[11px] font-medium ${ans.isCorrectLatest ? 'text-[#064E3B]' : 'text-amber-800'}`}>
-                              {ans.isCorrectLatest ? dec.feedback : dec.incorrectFeedback}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
+                    {s6Mcqs.map((m) => (
+                      <Phase3McqCard key={m.id} q={m} />
+                    ))}
 
-                    <Phase3McqCard q={mcq5} />
+                    <div className="space-y-3 pt-1">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#064E3B]">
+                        Part 3 — Managerial Feasibility Decisions (Q21–Q27 · 15 marks)
+                      </h3>
+                      {PHASE3_DECISIONS.map((dec) => (
+                        <Phase3DecisionCard key={dec.id} dec={dec} />
+                      ))}
+                    </div>
 
-                    <div className="flex justify-end pt-2 border-t border-slate-200">
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                      <span className="text-xs text-slate-500">
+                        Aligned: Q20 ({s6McqsOk}/{s6Mcqs.length}) · Decisions ({s6DecsOk}/{PHASE3_DECISIONS.length})
+                      </span>
                       <button
                         type="button"
                         disabled={!ready}
@@ -979,7 +947,7 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                           ready ? 'bg-[#FFD43B] text-slate-900 cursor-pointer' : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                         }`}
                       >
-                        Prepare AI Feasibility Report (Scene 07)
+                        Prepare Feasibility Report (Scene 07 · Q28–Q30)
                         <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -987,116 +955,58 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                 );
               })()}
 
-              {/* SCENE 07: 16-SECTION AI FEASIBILITY REPORT BUILDER */}
+              {/* SCENE 07: 3-BLOCK AI FEASIBILITY REPORT (Q28–Q30) */}
               {p3.activeDrawer === 'feasibility_report' && (() => {
-                const r = p3.report;
-                const pullFromPhases = () => {
-                  const techSummary = PHASE3_OPPORTUNITY_ACTIVITIES.map(
-                    (a) => `${a.activity}: ${p3.opportunityMatrix[a.id].technologies.join(' + ') || 'Unselected'} (${p3.opportunityMatrix[a.id].humanInvolvement || 'Review'})`
-                  ).join('; ');
-                  const modelSummary = PHASE3_MODEL_TASKS.map(
-                    (t) => `${t.label} -> ${p3.modelSelections[t.id] || 'TBD'}`
-                  ).join('; ');
-                  p3.updateReportField(
-                    'projectBackground',
-                    r.projectBackground ||
-                      'Sahyadri Tech operates Northstar Bank’s 59-person complaint team ($4.96M, 6-month T&M contract) and is evaluating AI feasibility before renewal.'
-                  );
-                  p3.updateReportField(
-                    'charterReference',
-                    r.charterReference ||
-                      `${p2.charter.projectName}: ${p2.charter.objectives || 'Improve turnaround & cost while preserving compliance and human oversight.'}`
-                  );
-                  p3.updateReportField(
-                    'existingProcessSummary',
-                    r.existingProcessSummary ||
-                      '4-stage As-Is Process Map (Read -> Retrieve Txn -> Check Policies -> Respond), with 17m active vs 165m waiting.'
-                  );
-                  p3.updateReportField(
-                    'identifiedOpportunities',
-                    r.identifiedOpportunities ||
-                      'Automated intake classification, verified API ledger retrieval, SOP lookup support, and AI-assisted response drafting.'
-                  );
-                  p3.updateReportField('recommendedTechnology', r.recommendedTechnology || techSummary);
-                  p3.updateReportField(
-                    'conceptualArchitecture',
-                    r.conceptualArchitecture ||
-                      `Input (${p3.archInputs.join(', ')}) -> Logic (${p3.archLogic.join(', ')}) -> Output (${p3.archOutputs.join(', ')})`
-                  );
-                  p3.updateReportField('modelSelectionRationale', r.modelSelectionRationale || modelSummary);
-                  p3.updateReportField(
-                    'estimatedOperatingCosts',
-                    r.estimatedOperatingCosts ||
-                      `Est. $${costs.monthlyApiCost.toFixed(2)}/mo API cost ($${costs.costPerComplaint.toFixed(4)}/complaint) plus integration, infra, and human review.`
-                  );
-                  toast('Pulled Phase 1–3 evidence into report');
-                };
-
-                const reportFields: [keyof typeof r, string, string][] = [
-                  ['projectBackground', '1. Project Background', 'Sahyadri Tech & Northstar context...'],
-                  ['charterReference', '2. Reference to Approved Charter', 'Objectives & scope boundaries...'],
-                  ['existingProcessSummary', '3. Existing Process Summary', '4-stage Phase 1 workflow & wait times...'],
-                  ['identifiedOpportunities', '4. Identified Automation Opportunities', 'Repetitive classification, lookups, drafts...'],
-                  ['recommendedTechnology', '5. Recommended Technology per Activity', 'API vs LLM vs Hybrid...'],
-                  ['conceptualArchitecture', '6. Proposed Conceptual Architecture', 'Structured AI workflow Input -> Logic -> Output...'],
-                  ['modelSelectionRationale', '7. Model Selection Rationale', 'Why Model A/B/C per task...'],
-                  ['estimatedOperatingCosts', '8. Estimated AI Operating Costs (TCO)', 'API estimate + integration/review costs...'],
-                  ['technicalRequirements', '9. High-Level Technical Requirements', 'RBAC API, versioned SOPs, audit logs...'],
-                  ['businessValueAssessment', '10. Business Value Assessment', 'Cycle-time & manual effort reduction...'],
-                  ['technicalDependencies', '11. Technical Dependencies', 'Unconfirmed txn API access, SOP versions...'],
-                  ['risksAndMitigation', '12. Risks & Mitigation Measures', 'Hallucination, PII, T&M revenue impact...'],
-                  ['humanInTheLoop', '13. Human-in-the-Loop Requirements', 'Mandatory human approval for suspected fraud & financials...'],
-                  ['assumptionsToValidate', '14. Assumptions Requiring Validation', 'API latency, real token counts, pilot accuracy...'],
-                  ['recommendedPilotScope', '15. Recommended Pilot Scope', 'Routine duplicate/refund pilot with human review...'],
-                  ['nextSteps', '16. Next Steps', 'Proceed to Phase 4 detailed workflow & execution plan...'],
-                ];
+                const blocks = p3.reportBlocks ?? { q28: '', q29: '', q30: '' };
+                const canSubmit = PHASE3_REPORT_BLOCKS.every((b) => blocks[b.key].trim().length > 0);
 
                 return (
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs">
                       <span>
-                        Status: <strong className="text-[#064E3B]">{r.approvalStatus}</strong> · Transparent Rubric: <strong>30 marks</strong>
+                        Status: <strong className="text-[#064E3B]">{p3.report.approvalStatus}</strong> · Gate: <strong>≥21/30 + zero safety/access gaps</strong> (provisional pending trainer review)
                       </span>
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={pullFromPhases}
-                          className="px-3 py-1 rounded-lg bg-white border border-slate-300 font-semibold cursor-pointer"
-                        >
-                          Pull Phase 1–3 Selections &amp; Notes
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPreviewReport((v) => !v)}
-                          className="px-3 py-1 rounded-lg bg-white border border-slate-300 font-semibold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          {previewReport ? 'Edit Sections' : 'Preview Report'}
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewReport((v) => !v)}
+                        className="px-3 py-1 rounded-lg bg-white border border-slate-300 font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        {previewReport ? 'Edit Report Blocks' : 'Preview Report'}
+                      </button>
                     </div>
 
                     {previewReport ? (
-                      <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 space-y-2 text-xs">
-                        {reportFields.map(([k, lbl]) => (
-                          <p key={k}>
-                            <strong>{lbl}:</strong> {(r[k] as string) || '—'}
-                          </p>
+                      <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 space-y-3 text-xs">
+                        {PHASE3_REPORT_BLOCKS.map((b) => (
+                          <div key={b.id} className="bg-white border border-slate-200 rounded-lg p-3">
+                            <p className="font-bold text-[#0F766E] mb-1">{b.title} ({b.maxPoints} marks)</p>
+                            <p className="whitespace-pre-wrap text-slate-800">{blocks[b.key] || '—'}</p>
+                          </div>
                         ))}
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                        {reportFields.map(([key, label, ph]) => (
-                          <label key={key} className="space-y-1">
-                            <span className="font-bold text-slate-700">{label}</span>
+                      <div className="space-y-4">
+                        {PHASE3_REPORT_BLOCKS.map((b) => (
+                          <div key={b.id} className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs">
+                            <span className="font-mono text-[10px] font-bold uppercase text-[#0F766E]">
+                              {b.title} · {b.maxPoints} marks
+                            </span>
+                            <p className="font-bold text-slate-900">{b.prompt}</p>
+                            <ul className="list-disc pl-5 text-[11px] text-slate-600 space-y-0.5">
+                              {b.bulletPrompts.map((bp) => (
+                                <li key={bp}>{bp}</li>
+                              ))}
+                            </ul>
                             <textarea
-                              rows={2}
-                              value={r[key] as string}
-                              onChange={(e) => p3.updateReportField(key, e.target.value)}
-                              placeholder={ph}
-                              className="w-full rounded-lg border border-slate-200 p-2"
+                              rows={5}
+                              aria-label={b.title}
+                              value={blocks[b.key]}
+                              onChange={(e) => p3.setReportBlock(b.key, e.target.value)}
+                              placeholder="Write concise, evidence-based bullets referencing your actual Phase 1–2 artifacts and calculator assumptions..."
+                              className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs focus:outline-none focus:border-[#0F766E]"
                             />
-                          </label>
+                          </div>
                         ))}
                       </div>
                     )}
@@ -1116,11 +1026,16 @@ export const NorthstarPhase3Overlay: React.FC = () => {
 
                       <button
                         type="button"
+                        disabled={!canSubmit}
                         onClick={() => {
                           p3.submitReportForReview();
                           p3.openDrawer('ravi_ankit_presentation');
                         }}
-                        className="px-5 py-2 rounded-xl bg-[#FFD43B] text-slate-900 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                        className={`px-5 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 ${
+                          canSubmit
+                            ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
+                            : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                        }`}
                       >
                         <Send className="w-3.5 h-3.5" />
                         Present Recommendation to Ravi &amp; Ankit
@@ -1140,7 +1055,10 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                       <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 space-y-2 text-xs text-amber-950">
                         <p className="font-bold flex items-center gap-1.5 text-sm">
                           <AlertTriangle className="w-4 h-4 text-amber-700" />
-                          Ravi &amp; Ankit: Recommendation Returned for Revision ({rubric.total}/30 pts)
+                          Ravi &amp; Ankit: Recommendation Returned for Revision ({rubric.total}/30 pts provisional)
+                        </p>
+                        <p>
+                          Q28: {rubric.breakdown.q28}/10 · Q29: {rubric.breakdown.q29}/10 · Q30: {rubric.breakdown.q30}/10
                         </p>
                         <ul className="list-disc pl-5 space-y-1">
                           {rubric.missingFeedback.map((fb, idx) => <li key={idx}>{fb}</li>)}
@@ -1158,10 +1076,13 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                         <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-5 space-y-2 text-xs">
                           <p className="font-bold text-[#064E3B] text-sm flex items-center gap-2">
                             <ClipboardCheck className="w-5 h-5" />
-                            Ravi Menon &amp; Ankit Rao — Solution Recommendation Approved ({rubric.total}/30 pts)
+                            Ravi Menon &amp; Ankit Rao — Solution Recommendation Provisionally Approved ({rubric.total}/30 pts)
+                          </p>
+                          <p className="text-slate-600">
+                            Q28: {rubric.breakdown.q28}/10 · Q29: {rubric.breakdown.q29}/10 · Q30: {rubric.breakdown.q30}/10 (final verification by instructor).
                           </p>
                           <p className="text-slate-800 leading-relaxed">
-                            “You have identified where AI can create business value and where traditional automation or human judgment remains necessary. Your recommendation has been approved for the next stage of project planning. We will now translate this conceptual solution into detailed workflows, responsibilities and execution plans.”
+                            “You have separated deterministic API lookups, task-specific model tiers, and mandatory human oversight while making unresolved access and total costs transparent. Approved for Phase 4 planning.”
                           </p>
                         </div>
                         <button
@@ -1188,7 +1109,7 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                         Phase 3 Complete · {learnerName}
                       </div>
                       <p className="text-sm font-medium text-emerald-50">
-                        Your AI Feasibility &amp; Solution Recommendation Report is approved. Phase 4 remains locked until your instructor introduces the next assignment.
+                        Your 30-item feasibility assessment and recommendation report have been recorded. Report scores are provisional pending instructor verification.
                       </p>
                     </div>
                     <div className="bg-white/10 rounded-xl px-4 py-2.5 text-center">
@@ -1200,19 +1121,19 @@ export const NorthstarPhase3Overlay: React.FC = () => {
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                     <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">MCQs</span>
-                      <p className="font-bold text-base">{totals.mcqPoints} / 25</p>
+                      <span className="text-slate-500">Fundamentals (Q1–Q10)</span>
+                      <p className="font-bold text-base">{totals.fundamentalsPoints} / 25</p>
                     </div>
                     <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">Opportunity Matrix</span>
-                      <p className="font-bold text-base">{totals.matrixPoints} / 30</p>
+                      <span className="text-slate-500">Opp. &amp; Arch (Q11–Q20)</span>
+                      <p className="font-bold text-base">{totals.opportunityArchPoints} / 30</p>
                     </div>
                     <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">Decisions</span>
+                      <span className="text-slate-500">Decisions (Q21–Q27)</span>
                       <p className="font-bold text-base">{totals.decisionPoints} / 15</p>
                     </div>
                     <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">Feasibility Report</span>
+                      <span className="text-slate-500">Report (Q28–Q30)*</span>
                       <p className="font-bold text-base">{totals.reportPoints} / 30</p>
                     </div>
                   </div>
@@ -1221,8 +1142,8 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                     <div className="bg-amber-50/60 border border-amber-200 rounded-xl p-3 text-xs flex items-start gap-2">
                       <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                       <span>
-                        <strong>Qualitative Review Note:</strong>{' '}
-                        {p3.reportRubric.flaggedForInstructorReview.join(' & ')} are preserved for instructor walkthrough review.
+                        <strong>*Provisional Review Flags:</strong>{' '}
+                        {p3.reportRubric.flaggedForInstructorReview.join(' · ')}.
                       </span>
                     </div>
                   )}
@@ -1244,14 +1165,23 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
                     <button
                       type="button"
+                      disabled={!canEnterPhase4}
+                      title={canEnterPhase4 ? 'Start Phase 4 — Workflow Design & Execution' : phase4BlockReason}
                       onClick={() => {
+                        if (!canEnterPhase4) return;
                         p3.closeDrawer();
                         useNorthstarPhase4Store.getState().enterPhase4();
                       }}
-                      className="px-4 py-2 rounded-xl bg-[#064E3B] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                      className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 ${
+                        canEnterPhase4
+                          ? 'bg-[#064E3B] text-white cursor-pointer'
+                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                      }`}
                     >
                       <ArrowRight className="w-4 h-4 text-[#FFD43B]" />
-                      Start Phase 4 — Workflow Design &amp; Execution
+                      {p4LockedByInstructor
+                        ? 'Phase 4 Locked by Instructor'
+                        : 'Start Phase 4 — Workflow Design & Execution'}
                     </button>
                     <div className="flex flex-wrap gap-2">
                       <button
@@ -1345,21 +1275,42 @@ export const NorthstarPhase3Overlay: React.FC = () => {
                   ) : (
                     <div className="space-y-3 text-xs">
                       <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1">
-                        <p className="font-bold text-[#064E3B]">Phase 1 As-Is Process Map</p>
-                        {PHASE1_PROCESS_MAP_ROWS.map((r) => (
-                          <p key={r.key}>
-                            <strong>{r.label}:</strong> {p1.processMap[r.key].exactTask || 'Not mapped'}
-                          </p>
-                        ))}
-                      </div>
-                      <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1">
                         <p className="font-bold text-[#064E3B]">
-                          Phase 2 Approved Project Charter ({p2.charter.approvalStatus})
+                          Phase 1 As-Is Process Map ({p1Continuity.processMapSubmitted ? `Submitted · ${p1Continuity.processMapScore}/40` : 'Not yet submitted'})
                         </p>
-                        <p><strong>Problem Statement:</strong> {p2.charter.problemStatement || '—'}</p>
-                        <p><strong>Objectives:</strong> {p2.charter.objectives || '—'}</p>
-                        <p><strong>In-Scope:</strong> {p2.charter.inScope || '—'}</p>
-                        <p><strong>Out-of-Scope:</strong> {p2.charter.outOfScope || '—'}</p>
+                        {PHASE1_PROCESS_MAP_ROWS.map((r) => {
+                          const cell = p1Continuity.processMap[r.key];
+                          return (
+                            <p key={r.key}>
+                              <strong>{r.label}:</strong> {cell?.exactTask || 'Not mapped in Phase 1'}
+                              {cell?.bottlenecks ? ` | Bottleneck: ${cell.bottlenecks}` : ''}
+                            </p>
+                          );
+                        })}
+                        {p1Continuity.notes.length > 0 && (
+                          <p className="text-[11px] text-slate-500 pt-1">
+                            Phase 1 Notes carried forward: {p1Continuity.notes.length}
+                          </p>
+                        )}
+                      </div>
+                      <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
+                        <p className="font-bold text-[#064E3B]">
+                          Phase 2 Project Charter ({p2.charter.approvalStatus})
+                        </p>
+                        {p2.charterBlocks?.q28?.trim() || p2.charterBlocks?.q29?.trim() || p2.charterBlocks?.q30?.trim() ? (
+                          <>
+                            <p className="whitespace-pre-wrap"><strong>Q28 Mandate &amp; Objectives:</strong> {p2.charterBlocks.q28.trim() || 'Not provided in Phase 2'}</p>
+                            <p className="whitespace-pre-wrap"><strong>Q29 Scope, Measures &amp; Requirements:</strong> {p2.charterBlocks.q29.trim() || 'Not provided in Phase 2'}</p>
+                            <p className="whitespace-pre-wrap"><strong>Q30 Stakeholders, Risks &amp; Plan:</strong> {p2.charterBlocks.q30.trim() || 'Not provided in Phase 2'}</p>
+                          </>
+                        ) : (
+                          <>
+                            <p><strong>Problem Statement:</strong> {p2.charter.problemStatement || 'Not yet submitted in Phase 2'}</p>
+                            <p><strong>Objectives:</strong> {p2.charter.objectives || 'Not yet submitted in Phase 2'}</p>
+                            <p><strong>In-Scope:</strong> {p2.charter.inScope || 'Not yet submitted in Phase 2'}</p>
+                            <p><strong>Out-of-Scope:</strong> {p2.charter.outOfScope || 'Not yet submitted in Phase 2'}</p>
+                          </>
+                        )}
                       </div>
                     </div>
                   )}
@@ -1372,7 +1323,3 @@ export const NorthstarPhase3Overlay: React.FC = () => {
     </>
   );
 };
-
-function useWalkToSafe() {
-  return useSimulationStore((s) => s.walkToPoint);
-}
