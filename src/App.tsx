@@ -13,6 +13,7 @@ import {
   getAuthSession,
   initLmsSession,
   isAuthenticatedAdmin,
+  isLocalPasscodeLoginAvailable,
   LmsAuthProfile,
   signOutLmsSession,
   subscribeAuthSession,
@@ -325,7 +326,7 @@ export const App: React.FC = () => {
   }
 
   const openInstructorPanel = () => {
-    if (!isAuthenticatedAdmin(auth)) return;
+    if (!isAuthenticatedAdmin(auth) && !isLocalPasscodeLoginAvailable()) return;
     setShowInstructor(true);
   };
 
@@ -339,7 +340,7 @@ export const App: React.FC = () => {
   };
 
   if (showInstructor) {
-    if (!isAuthenticatedAdmin(auth)) {
+    if (!isAuthenticatedAdmin(auth) && !isLocalPasscodeLoginAvailable()) {
       return (
         <div className="w-full h-full bg-[#F5F7F6] text-[#17211C] flex items-center justify-center p-6">
           <div className="max-w-md w-full bg-white rounded-2xl border border-red-200 shadow-xl p-6 space-y-4">

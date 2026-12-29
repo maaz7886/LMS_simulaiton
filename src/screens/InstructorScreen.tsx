@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Send,
   ShieldAlert,
+  ShieldCheck,
   Unlock,
   Users,
   X,
@@ -22,6 +23,7 @@ import { isSupabaseConfigured } from '../lib/supabaseClient';
 import {
   getAuthSession,
   isAuthenticatedAdmin,
+  isLocalPasscodeLoginAvailable,
   LmsAuthProfile,
   subscribeAuthSession,
   verifyAdminAccessNow,
@@ -216,6 +218,9 @@ const PHASE5_SCENES: {
   { scene: 10, code: 'Scene 10', title: 'UAT & Demo', subtitle: 'n8n JSON & PDF', drawer: 'uat_demo' },
 ];
 
+// Local dev sign-in only (see isLocalPasscodeLoginAvailable); empty in every build.
+const LOCAL_PASSCODE = import.meta.env.DEV ? 'AIVALYTICS2026' : '';
+
 export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) => {
   const [auth, setAuth] = useState<LmsAuthProfile>(() => getAuthSession());
   const [adminVerified, setAdminVerified] = useState<boolean>(() =>
@@ -224,7 +229,21 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
   const [verifyingAdmin, setVerifyingAdmin] = useState<boolean>(
     () => isSupabaseConfigured && getAuthSession().status !== 'unauthenticated'
   );
-  const unlocked = adminVerified && isAuthenticatedAdmin(auth);
+  const localLogin = isLocalPasscodeLoginAvailable();
+  const [passcode, setPasscode] = useState('');
+  const [passcodeError, setPasscodeError] = useState('');
+  const [localUnlocked, setLocalUnlocked] = useState(false);
+  const unlocked = (adminVerified && isAuthenticatedAdmin(auth)) || (localLogin && localUnlocked);
+
+  const handlePasscode = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (localLogin && passcode.trim().toUpperCase() === LOCAL_PASSCODE) {
+      setLocalUnlocked(true);
+      setPasscodeError('');
+    } else {
+      setPasscodeError('That passcode is not right.');
+    }
+  };
   const [activeTab, setActiveTab] = useState<'northstar_p1' | 'northstar_p2' | 'northstar_p3' | 'northstar_p4' | 'northstar_p5' | 'northstar_p6' | 'northstar_p7' | 'northstar_p8' | 'cohort'>(() =>
     isSupabaseConfigured
       ? 'cohort'
@@ -379,6 +398,57 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
             Back to Simulation
           </button>
         </div>
+      </div>
+    );
+  }
+
+  if (!unlocked && localLogin) {
+    return (
+      <div className="w-full h-full bg-[#F5F7F6] text-[#17211C] flex items-center justify-center p-6">
+        <form
+          onSubmit={handlePasscode}
+          className="max-w-md w-full bg-white rounded-2xl border border-[#064E3B]/15 shadow-xl p-6 space-y-4"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#064E3B] text-[#FFD43B] flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-lg font-bold text-[#064E3B]">Instructor sign-in</h1>
+              <p className="text-xs text-[#17211C]/70">
+                This computer only, with no database connected. Passcode: {LOCAL_PASSCODE}
+              </p>
+            </div>
+          </div>
+          <input
+            type="password"
+            autoFocus
+            aria-label="Instructor passcode"
+            placeholder="Instructor passcode"
+            value={passcode}
+            onChange={(e) => setPasscode(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl border border-[#064E3B]/20 text-sm"
+          />
+          {passcodeError && (
+            <p role="alert" className="text-xs font-semibold text-red-700">
+              {passcodeError}
+            </p>
+          )}
+          <button
+            type="submit"
+            className="w-full px-4 py-2 rounded-xl bg-[#064E3B] text-white text-xs font-bold cursor-pointer"
+          >
+            Sign in
+          </button>
+          <button
+            type="button"
+            onClick={onExit}
+            className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-[#064E3B]/20 text-xs font-semibold text-[#064E3B] cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to Simulation
+          </button>
+        </form>
       </div>
     );
   }

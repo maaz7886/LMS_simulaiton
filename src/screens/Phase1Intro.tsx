@@ -19,6 +19,7 @@ import { isAivalyticsProdDomain, isSupabaseConfigured } from '../lib/supabaseCli
 import {
   getAuthSession,
   isAuthenticatedAdmin,
+  isLocalPasscodeLoginAvailable,
   LmsAuthProfile,
   signOutLmsSession,
   subscribeAuthSession,
@@ -139,17 +140,9 @@ export const Phase1Intro: React.FC<Phase1IntroProps> = ({ onOpenAdmin }) => {
               <span className="h-2 w-2 rounded-full bg-[#4ADE80] motion-safe:animate-pulse" />
               AIValytics Interactive Business Simulation V2
             </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => selectProject('wispr')} className={headerBtn}>
-                Project 02 · Wispr Flow
-              </button>
-              {isAuthenticatedAdmin(auth) && (
-                <button type="button" onClick={onOpenAdmin} className={headerBtn}>
-                  <ShieldCheck className="h-4 w-4 text-[#FFD43B]" />
-                  Instructor / Admin Panel
-                </button>
-              )}
-            </div>
+            <button type="button" onClick={() => selectProject('wispr')} className={headerBtn}>
+              Project 02 · Wispr Flow
+            </button>
           </header>
 
           <main className="space-y-10">
@@ -178,18 +171,30 @@ export const Phase1Intro: React.FC<Phase1IntroProps> = ({ onOpenAdmin }) => {
                     ? `${formatClock(remaining)} left before the client call. Pick up where you stopped.`
                     : 'Northstar is already on the call. Pick up where you stopped.'}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    // A first run starts with sound; the HUD has a mute button.
-                    if (elapsed === 0 && !audioEnabled) toggleAudio();
-                    enterOffice();
-                  }}
-                  className={`${primaryBtn(true)} ${focusRing} mt-6 w-full !px-8 !py-4 !text-base sm:w-auto`}
-                >
-                  {resuming ? 'Get back in there' : finished ? 'See your report' : 'Start your first day'}
-                  <ArrowRight className="h-5 w-5" />
-                </button>
+                <div className="mt-6 flex flex-wrap items-stretch gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      // A first run starts with sound; the HUD has a mute button.
+                      if (elapsed === 0 && !audioEnabled) toggleAudio();
+                      enterOffice();
+                    }}
+                    className={`${primaryBtn(true)} ${focusRing} w-full !px-8 !py-4 !text-base sm:w-auto`}
+                  >
+                    {resuming ? 'Get back in there' : finished ? 'See your report' : 'Start your first day'}
+                    <ArrowRight className="h-5 w-5" />
+                  </button>
+                  {(isAuthenticatedAdmin(auth) || isLocalPasscodeLoginAvailable()) && (
+                    <button
+                      type="button"
+                      onClick={onOpenAdmin}
+                      className={`${focusRing} inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-5 py-4 text-sm font-bold hover:bg-white/20 sm:w-auto`}
+                    >
+                      <ShieldCheck className="h-4 w-4 text-[#FFD43B]" />
+                      Instructor / Admin Panel
+                    </button>
+                  )}
+                </div>
                 {canStartOver && (finished || resuming) && (
                   <button
                     type="button"

@@ -62,6 +62,20 @@ export function isAuthenticatedAdmin(
   return profile.status === 'authenticated' && profile.role === 'ADMIN';
 }
 
+/**
+ * Passcode sign-in for the Instructor Control Room, offered only by the local dev
+ * server with no database connected. Builds drop it, and connected or deployed
+ * copies stay LMS-ADMIN only. It never makes the learner an admin.
+ */
+export function isLocalPasscodeLoginAvailable(): boolean {
+  return (
+    import.meta.env.DEV &&
+    !isSupabaseConfigured &&
+    !isAivalyticsProdDomain() &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+  );
+}
+
 export function subscribeAuthSession(
   cb: (state: LmsAuthProfile) => void
 ): () => void {
