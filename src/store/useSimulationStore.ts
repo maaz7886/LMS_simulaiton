@@ -30,6 +30,8 @@ import {
   countWords,
 } from '../config/northstarConfig';
 import { useNorthstarPhase1Store } from './useNorthstarPhase1Store';
+import { usePhase1GameStore } from './usePhase1GameStore';
+import { useGameStore } from './useGameStore';
 import { useNorthstarPhase2Store } from './useNorthstarPhase2Store';
 import { useNorthstarPhase3Store } from './useNorthstarPhase3Store';
 import { useNorthstarPhase4Store } from './useNorthstarPhase4Store';
@@ -1200,6 +1202,8 @@ export const useSimulationStore = create<SimulationState>()(
           useNorthstarPhase6Store.getState().resetPhase6();
           useNorthstarPhase7Store.getState().resetPhase7();
           useNorthstarPhase8Store.getState().resetPhase8();
+          usePhase1GameStore.getState().reset();
+          useGameStore.getState().reset();
         }
         const currCust = get().playerCustomization;
         const nextDisplayName = resolveDefaultDisplayName(prevProject, currCust.displayName);

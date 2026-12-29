@@ -93,6 +93,36 @@ class OfficeAudioEngine {
     });
   }
 
+  private beep(type: OscillatorType, freq: number, at: number, length: number, volume: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const start = ctx.currentTime + at;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, start);
+    gain.gain.setValueAtTime(volume, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + length);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + length + 0.02);
+  }
+
+  /** Two-tone alarm for an in-story emergency. */
+  public playAlarm(): void {
+    if (!this.enabled) return;
+    [0, 0.34].forEach((at) => {
+      this.beep('square', 740, at, 0.14, 0.03);
+      this.beep('square', 554, at + 0.16, 0.14, 0.03);
+    });
+  }
+
+  public playTick(): void {
+    if (!this.enabled) return;
+    this.beep('sine', 1100, 0, 0.04, 0.03);
+  }
+
   public playFootstep(): void {
     if (!this.enabled) return;
     const ctx = this.ensureContext();

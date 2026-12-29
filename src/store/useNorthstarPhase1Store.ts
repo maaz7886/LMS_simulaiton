@@ -464,7 +464,7 @@ export const useNorthstarPhase1Store = create<NorthstarPhase1State>()(
           processMapScore: score,
           processMapFlaggedAmbiguous: score < 30,
           skippedShadowingPenaltyApplied: prev.skippedShadowingPenaltyApplied || shouldPenalize,
-          scene: 6,
+          scene: Math.max(prev.scene, 6) as Phase1Scene,
           unlockedScenes: Array.from(new Set([...prev.unlockedScenes, 5, 6])) as Phase1Scene[],
         }));
 
@@ -477,7 +477,8 @@ export const useNorthstarPhase1Store = create<NorthstarPhase1State>()(
 
       unlockScene: (scene) =>
         set((s) => ({
-          scene,
+          // Revisiting an earlier mission must not rewind progress.
+          scene: Math.max(s.scene, scene) as Phase1Scene,
           unlockedScenes: Array.from(new Set([...s.unlockedScenes, scene])) as Phase1Scene[],
         })),
 

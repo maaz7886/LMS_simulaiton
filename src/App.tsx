@@ -45,6 +45,9 @@ import { NorthstarPhase5Overlay } from './components/NorthstarPhase5Overlay';
 import { NorthstarPhase6Overlay } from './components/NorthstarPhase6Overlay';
 import { NorthstarPhase7Overlay } from './components/NorthstarPhase7Overlay';
 import { NorthstarPhase8Overlay } from './components/NorthstarPhase8Overlay';
+import { PhaseGame } from './components/game/PhaseGame';
+import { OpeningCrawl } from './screens/OpeningCrawl';
+import { Phase1Intro } from './screens/Phase1Intro';
 import { useNorthstarPhase1Store } from './store/useNorthstarPhase1Store';
 import { useNorthstarPhase2Store } from './store/useNorthstarPhase2Store';
 import { useNorthstarPhase3Store } from './store/useNorthstarPhase3Store';
@@ -133,6 +136,7 @@ export const App: React.FC = () => {
   const simulatedTime = useSimulationStore((s) => s.simulatedTime);
   const [workspaceOpenNonce, setWorkspaceOpenNonce] = useState(0);
   const [auth, setAuth] = useState<LmsAuthProfile>(() => getAuthSession());
+  const [entered, setEntered] = useState(false);
   const [syncStatus, setSyncStatus] = useState<RemoteSyncStatus>(() => getRemoteSyncStatus());
   const [cohortState, setCohortState] = useState<CohortSharedState>(() => getCohortState());
 
@@ -420,7 +424,8 @@ export const App: React.FC = () => {
   }
 
   if (screen === 'intro') {
-    return <CompanyIntroScreen onOpenAdmin={openInstructorPanel} />;
+    if (activeProject !== 'northstar') return <CompanyIntroScreen onOpenAdmin={openInstructorPanel} />;
+    return entered ? <Phase1Intro onOpenAdmin={openInstructorPanel} /> : <OpeningCrawl onEnter={() => setEntered(true)} />;
   }
 
   const effectiveNorthstarPhase = p8Active
@@ -631,6 +636,7 @@ export const App: React.FC = () => {
           <NorthstarPhase6Overlay />
           <NorthstarPhase7Overlay />
           <NorthstarPhase8Overlay />
+          <PhaseGame />
         </>
       )}
     </div>

@@ -1,14 +1,20 @@
 import React, { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   ArrowRight,
   BarChart3,
   Calculator,
+  Check,
   CheckCircle2,
   Download,
   NotebookPen,
   PauseCircle,
+  Phone,
   X,
 } from 'lucide-react';
+import { CAST, CastId, Portrait, Reaction, ScoreRing, card, eyebrow, primaryBtn } from './phase1/ui';
+import { actionBarClass } from './game/actionBar';
+import { formatClock, useGameStore } from '../store/useGameStore';
 import {
   PHASE7_BACKLOG_ITEMS,
   PHASE7_CATEGORIZABLE_METRICS,
@@ -35,62 +41,117 @@ import { isCohortPhaseUnlocked, subscribeCohortState } from '../store/cohortSync
 import { useSimulationStore } from '../store/useSimulationStore';
 import { downloadNorthstarPhase7Pdf } from '../utils/northstarPhase7Pdf';
 
+/** Speakers with a portrait; anyone else in the bank answers back with initials. */
+const SPEAKERS: Partial<Record<string, CastId>> = {
+  'Kavita Desai': 'kavita',
+  'Imran Shaikh': 'imran',
+  'Vikram Shah': 'vikram',
+  'Ravi Menon': 'ravi',
+  'Sneha Joshi': 'sneha',
+  'Meera Iyer': 'meera',
+  'Ankit Rao': 'ankit',
+};
+
+const field = 'rounded-xl border-2 border-[#E3EAE6] bg-white focus:border-[#0F766E] focus:outline-none';
+const tile = `${card} p-3`;
+const pickable = (on: boolean) =>
+  on ? 'border-[#0B1F19] bg-[#EAF9F0] shadow-md' : 'border-[#E3EAE6] bg-white hover:border-[#0F766E]';
+const ghostBtn =
+  'inline-flex items-center justify-center gap-2 rounded-xl border-2 border-[#E3EAE6] bg-white px-4 py-2.5 text-sm font-bold text-[#0B1F19] hover:border-[#0B1F19] cursor-pointer';
+
+const GuestReaction: React.FC<{ name: string; ok: boolean; text: string }> = ({ name, ok, text }) => (
+  <motion.div
+    key={text}
+    initial={{ opacity: 0, x: -14 }}
+    animate={{ opacity: 1, x: 0 }}
+    className={`flex items-start gap-3 rounded-2xl p-3 ${ok ? 'bg-[#EAF9F0] text-[#0B3B2E]' : 'bg-[#FFF7E8] text-[#7c4a03]'}`}
+  >
+    <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0B1F19] text-xs font-extrabold text-[#FFD43B]">
+      {name.split(' ').map((w) => w[0]).join('')}
+    </span>
+    <div className="min-w-0 flex-1">
+      <p className="text-[11px] font-bold uppercase tracking-wider">
+        {name.split(' ')[0]} {ok ? 'is with you' : 'pushes back'}
+      </p>
+      <p className="text-[13px] font-semibold leading-snug">{text}</p>
+      {!ok && <p className="mt-1 text-xs">Have another go.</p>}
+    </div>
+  </motion.div>
+);
+
 const McqBlock: React.FC<{ q: (typeof PHASE7_MCQS)[number] }> = ({ q }) => {
   const ans = useNorthstarPhase7Store((s) => s.mcqAnswers[q.id]);
   const submitMcq = useNorthstarPhase7Store((s) => s.submitMcq);
   const picked = ans?.selected;
-  const ok = ans?.isCorrectLatest;
-  const retryCredit = q.points > 1 ? Math.max(1, q.points - 1) : 1;
+  const ok = Boolean(ans?.isCorrectLatest);
+  const speaker = SPEAKERS[q.speaker];
+  const reply = picked ? (ok ? q.correctFeedback : q.optionExplanations[picked]) : '';
 
   return (
-    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0F766E]">
-          {q.title} · {q.certification} · {q.points} pts
-        </span>
-        {ans && (
-          <span
-            className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-              ok ? 'bg-emerald-100 text-[#064E3B]' : 'bg-amber-100 text-amber-900'
-            }`}
-          >
-            {ok ? `+${ans.isCorrectFirstTry ? q.points : retryCredit} pts` : 'Revise'}
-          </span>
-        )}
-      </div>
-      <p className="text-xs font-bold text-slate-900">
+    <div className={`${card} space-y-3 p-4`}>
+      <span className={eyebrow}>{q.title}</span>
+      <p className="text-[15px] font-bold leading-snug text-[#0B1F19]">
         {q.speaker}: “{q.prompt}”
       </p>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+      <div className="space-y-2">
         {(['A', 'B', 'C', 'D'] as Phase7McqOptionKey[]).map((key) => {
           const isSel = picked === key;
           return (
             <button
               key={key}
               type="button"
+              aria-pressed={isSel}
               onClick={() => submitMcq(q.id, key)}
-              className={`text-left p-2.5 rounded-lg border text-xs flex items-start gap-2 cursor-pointer ${
+              className={`group flex w-full items-center gap-3 rounded-xl border-2 p-3 text-left text-[13px] leading-snug transition-all cursor-pointer ${
                 isSel
                   ? ok
-                    ? 'bg-emerald-50 border-[#064E3B] text-[#064E3B] font-semibold'
-                    : 'bg-amber-50 border-amber-400 text-amber-950 font-semibold'
-                  : 'bg-white border-slate-200 hover:border-[#0F766E] text-slate-800'
+                    ? 'border-[#16a34a] bg-[#EAF9F0] font-semibold text-[#0B3B2E]'
+                    : 'border-[#f59e0b] bg-[#FFF7E8] font-semibold text-[#7c4a03]'
+                  : 'border-[#E3EAE6] bg-white text-[#23352d] hover:-translate-y-px hover:border-[#0F766E] hover:shadow-md'
               }`}
             >
-              <span className="w-4 h-4 rounded bg-slate-100 text-[10px] font-bold flex items-center justify-center shrink-0">
-                {key}
+              <span
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-extrabold ${
+                  isSel
+                    ? ok
+                      ? 'bg-[#16a34a] text-white'
+                      : 'bg-[#f59e0b] text-white'
+                    : 'bg-[#F1F5F3] text-[#5b6b64] group-hover:bg-[#0F766E] group-hover:text-white'
+                }`}
+              >
+                {isSel && ok ? <Check className="h-4 w-4" strokeWidth={3} /> : key}
               </span>
               <span>{q.options[key]}</span>
             </button>
           );
         })}
       </div>
-      {ans && picked && (
-        <p className={`text-[11px] font-medium ${ok ? 'text-[#064E3B]' : 'text-amber-800'}`}>
-          {ok ? q.correctFeedback : q.optionExplanations[picked]}
-        </p>
-      )}
+      {picked &&
+        (speaker ? (
+          <Reaction who={speaker} ok={ok} text={reply} />
+        ) : (
+          <GuestReaction name={q.speaker} ok={ok} text={reply} />
+        ))}
     </div>
+  );
+};
+
+/** The same clock as the HUD, so it stays in sight while a mission is open. */
+const DrawerClock: React.FC = () => {
+  const remaining = useGameStore((s) => s.runs[7]?.remaining);
+  if (remaining === undefined) return null;
+  const late = remaining === 0;
+  return (
+    <span
+      role="timer"
+      aria-label={late ? 'Performance review has started' : `${formatClock(remaining)} until the Performance review`}
+      className={`flex items-center gap-2 rounded-xl px-3 py-2 font-mono text-sm font-extrabold tabular-nums text-white ${
+        remaining <= 180 ? 'animate-pulse bg-[#7a1c10]' : 'bg-[#0B1F19]'
+      }`}
+    >
+      <Phone className="h-3.5 w-3.5 text-[#FFD43B]" />
+      {late ? 'LIVE' : formatClock(remaining)}
+    </span>
   );
 };
 
@@ -110,6 +171,8 @@ export const NorthstarPhase7Overlay: React.FC = () => {
   const [logFilter, setLogFilter] = useState<'ALL' | 'ERRORS'>('ALL');
   const [cohortTick, setCohortTick] = useState(0);
   const [pillTopOffset, setPillTopOffset] = useState(124);
+  const menuOpen = useGameStore((s) => s.menuOpen);
+  const dialogueOpen = useSimulationStore((s) => Boolean(s.activeDialogueNodeId));
 
   useEffect(() => subscribeCohortState(() => setCohortTick((n) => n + 1)), []);
 
@@ -134,7 +197,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
       ro?.disconnect();
       window.removeEventListener('resize', measureHud);
     };
-  }, [activeProject, p7.phase7Active, p8Active, p7.scene]);
+  }, [activeProject, p7.phase7Active, p8Active, p7.scene, menuOpen]);
 
   void cohortTick;
   const p8CohortUnlocked = isCohortPhaseUnlocked(8);
@@ -213,6 +276,21 @@ export const NorthstarPhase7Overlay: React.FC = () => {
     p7_notes_drawer: 'Phase 7 Notes',
   };
 
+  const rail: Record<Exclude<typeof p7.activeDrawer, null>, { who: CastId; quote: string }> = {
+    perf_review: { who: 'vikram', quote: 'Speed is one thing. Value is another.' },
+    metric_literacy: { who: 'ravi', quote: 'Say what each number is before you say what it means.' },
+    observability_logs: { who: 'ankit', quote: 'Open the run. Don’t guess at the cause.' },
+    eval_dataset: { who: 'ankit', quote: 'Your verdict, case by case.' },
+    unit_economics: { who: 'vikram', quote: 'Walk me through the money, assumption by assumption.' },
+    backlog_rice: { who: 'sneha', quote: 'Show me what you would fix first, and why.' },
+    improvement_exp: { who: 'ankit', quote: 'Write the test so someone else could run it.' },
+    stakeholder_review: { who: 'ravi', quote: 'The room is yours. Keep it straight.' },
+    optimization_scorecard: { who: 'you', quote: 'This is what goes on record.' },
+    phase7_complete: { who: 'you', quote: 'This is what goes on record.' },
+    p7_notes_drawer: { who: 'you', quote: 'Good PMs keep receipts.' },
+  };
+  const person = p7.activeDrawer ? rail[p7.activeDrawer] : null;
+
   const filteredLogs =
     logFilter === 'ERRORS'
       ? PHASE7_EXECUTION_LOGS.filter((l) => l.finalStatus !== 'Completed')
@@ -221,36 +299,36 @@ export const NorthstarPhase7Overlay: React.FC = () => {
   return (
     <>
       {p7.phase7Paused && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 text-center space-y-3 shadow-2xl border border-slate-200">
-            <PauseCircle className="w-10 h-10 text-amber-500 mx-auto" />
-            <h3 className="text-lg font-extrabold text-slate-900">Phase 7 Paused by Instructor</h3>
-            <p className="text-xs text-slate-600">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#04120E]/85 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md space-y-3 rounded-3xl bg-[#0B1F19] p-6 text-center text-white shadow-2xl">
+            <PauseCircle className="mx-auto h-10 w-10 text-[#FFD43B]" />
+            <h3 className="text-lg font-extrabold">Phase 7 Paused by Instructor</h3>
+            <p className="text-xs text-white/70">
               Performance Monitoring &amp; Optimization is paused for instructor debrief.
             </p>
           </div>
         </div>
       )}
 
-      {/* Top-Center Phase 7 Pill */}
+      {/* Phase 7 pill. Under the classic bars it is measured; in the game HUD it sits below the clock. */}
       <div
         data-testid="phase7-action-pill"
-        style={{ top: `${pillTopOffset}px` }}
-        className="fixed left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-4xl flex flex-wrap items-center justify-center gap-2 bg-white/95 backdrop-blur-md border border-[#064E3B]/20 shadow-lg rounded-2xl px-3 py-1.5"
+        style={menuOpen ? { top: `${pillTopOffset}px` } : undefined}
+        className={actionBarClass(menuOpen, dialogueOpen)}
       >
         {p7.practiceMode && (
-          <span className="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-extrabold uppercase tracking-wider">
+          <span data-keep className="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-extrabold uppercase tracking-wider">
             Practice Mode (Prior Phase Unapproved)
           </span>
         )}
-        <span className="px-2.5 py-1 rounded-lg bg-[#064E3B] text-[#FFD43B] text-[11px] font-bold">
+        <span className="px-2.5 py-1 rounded-lg bg-white/10 text-[#FFD43B] text-[11px] font-bold">
           Phase 7 · Scene {String(p7.scene).padStart(2, '0')}/09
         </span>
-        <span className="text-xs font-bold text-slate-800 px-1">Score: {totals.total}/100</span>
+        <span className="text-xs font-bold text-white/90 px-1">Score: {totals.total}/100</span>
         <button
           type="button"
           onClick={handleNextStep}
-          className="px-3.5 py-1.5 rounded-xl bg-[#FFD43B] hover:bg-amber-300 text-slate-900 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+          className="px-3.5 py-1.5 rounded-xl bg-[#FFD43B] hover:bg-[#ffdc5c] text-[#0B1F19] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
         >
           {nextLabels[p7.scene] ?? 'Continue Phase 7'}
           <ArrowRight className="w-3.5 h-3.5" />
@@ -258,15 +336,15 @@ export const NorthstarPhase7Overlay: React.FC = () => {
         <button
           type="button"
           onClick={() => p7.openDrawer('p7_notes_drawer')}
-          className="px-3 py-1.5 rounded-xl border border-slate-200 hover:border-[#0F766E] text-slate-700 font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
+          className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
         >
-          <NotebookPen className="w-3.5 h-3.5 text-[#0F766E]" />
+          <NotebookPen className="w-3.5 h-3.5 text-[#FFD43B]" />
           Notes ({p7.notes.length})
         </button>
         <button
           type="button"
           onClick={p7.exitToPhase6}
-          className="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600 text-[11px] font-semibold cursor-pointer"
+          className="px-2.5 py-1 rounded-lg border border-white/15 text-white/70 hover:text-white text-[11px] font-semibold cursor-pointer"
         >
           Phase 6
         </button>
@@ -281,8 +359,8 @@ export const NorthstarPhase7Overlay: React.FC = () => {
           }}
           className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 ${
             canEnterPhase8
-              ? 'bg-[#064E3B] text-[#FFD43B] cursor-pointer'
-              : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+              ? 'bg-[#4ADE80] text-[#0B1F19] cursor-pointer'
+              : 'bg-white/5 text-white/35 cursor-not-allowed'
           }`}
         >
           Go to Phase 8
@@ -291,47 +369,86 @@ export const NorthstarPhase7Overlay: React.FC = () => {
       </div>
 
       {/* Modal Drawer */}
-      {p7.activeDrawer && (
-        <div className="fixed inset-0 z-40 bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-          <div className="bg-white w-full max-w-5xl max-h-[90vh] rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
-            <div className="px-5 py-3.5 bg-gradient-to-r from-[#064E3B] to-[#0F766E] text-white flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[10px] uppercase tracking-widest text-emerald-200 font-bold">
-                  Northstar Bank × Sahyadri Tech · Phase 7: Performance Monitoring &amp; Optimization
-                </p>
-                <h2 className="text-base font-extrabold">{drawerTitles[p7.activeDrawer]}</h2>
+      {p7.activeDrawer && person && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#04120E]/70 p-3 backdrop-blur-sm sm:p-6"
+        >
+          <motion.div
+            key={p7.activeDrawer}
+            role="dialog"
+            aria-label={drawerTitles[p7.activeDrawer]}
+            initial={{ y: 24, opacity: 0, scale: 0.98 }}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            transition={{ type: 'spring', damping: 24, stiffness: 260 }}
+            className="flex h-[92vh] max-h-[860px] w-full max-w-[1120px] overflow-hidden rounded-3xl bg-[#F6F8F7] shadow-2xl"
+          >
+            {/* Left rail: who you are talking to */}
+            <aside className="relative hidden w-[248px] shrink-0 flex-col overflow-hidden bg-[#0B1F19] p-5 text-white md:flex">
+              <div className="pointer-events-none absolute -left-24 -top-24 h-64 w-64 rounded-full bg-[#0F766E]/40 blur-3xl" />
+              <div className="relative">
+                <Portrait who={person.who} size={88} />
+                <p className="mt-3 text-base font-bold">{person.who === 'you' ? learnerName : CAST[person.who].name}</p>
+                <p className="text-xs text-white/55">{CAST[person.who].role}</p>
+                <p className="mt-4 rounded-2xl rounded-tl-md bg-white/10 p-3.5 text-[13px] leading-relaxed text-white/90">“{person.quote}”</p>
               </div>
-              <button
-                type="button"
-                onClick={p7.closeDrawer}
-                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+              <div className="relative mt-auto space-y-3">
+                <p className="text-sm font-bold">Mission {p7.scene} of 9</p>
+                <div className="flex gap-1" aria-hidden>
+                  {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
+                    <span
+                      key={n}
+                      className={`h-1.5 flex-1 rounded-full ${n < p7.scene || p7.scene === 9 ? 'bg-[#4ADE80]' : n === p7.scene ? 'bg-[#FFD43B]' : 'bg-white/15'}`}
+                    />
+                  ))}
+                </div>
+              </div>
+            </aside>
 
-            <div className="p-5 overflow-y-auto space-y-4 text-xs text-slate-700">
+            <div className="flex min-w-0 flex-1 flex-col">
+              <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[#E3EAE6] bg-white px-4 py-3 sm:px-6 sm:py-4">
+                <div className="min-w-0">
+                  <p className={eyebrow}>
+                    Northstar Bank × Sahyadri Tech · Phase 7: Performance Monitoring &amp; Optimization
+                  </p>
+                  <h2 className="text-lg font-extrabold tracking-tight text-[#0B1F19]">{drawerTitles[p7.activeDrawer]}</h2>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {p7.scene < 9 && <DrawerClock />}
+                  <button
+                    type="button"
+                    onClick={p7.closeDrawer}
+                    aria-label="Close"
+                    className="rounded-xl bg-[#F1F5F3] p-2.5 text-[#0B1F19] hover:bg-[#E3EAE6] cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </header>
+
+              <div className="flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-4 text-[13px] text-[#23352d] sm:p-6">
               {/* SCENE 01: PILOT PERFORMANCE REVIEW */}
               {p7.activeDrawer === 'perf_review' && (
                 <div className="space-y-4">
-                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4">
-                    <p className="font-bold text-[#064E3B] text-sm">Vikram Shah (Finance &amp; Operations Review):</p>
-                    <p className="italic mt-1">
+                  <div className="rounded-3xl bg-[#0B1F19] p-5 text-white">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#FFD43B]">Vikram Shah (Finance &amp; Operations Review):</p>
+                    <p className="mt-1 text-base font-bold leading-snug">
                       “We have introduced an AI solution, but how do we know whether it has actually created business value? Show me the evidence.”
                     </p>
                   </div>
-                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                  <div className="rounded-xl border-l-4 border-[#FFD43B] bg-[#FFFBEA] p-3">
                     <strong>Simulated Pilot Data Notice:</strong> Values below are illustrative simulated pilot observations compared against the Charter baseline ({p2.charter.objectives || '72h -> <=4h TAT, <=$12 cost, 0 fraud misses'}). The pilot improved speed and cost significantly, <strong>but has NOT yet met every business target</strong>.
                   </div>
-                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                  <div className={`${card} overflow-x-auto`}>
                     <table className="w-full text-left border-collapse">
-                      <thead className="bg-slate-50 text-[#064E3B]">
+                      <thead className="bg-[#0B1F19] text-[#FFD43B]">
                         <tr>
-                          <th className="p-2.5 border-b border-slate-200">Metric</th>
-                          <th className="p-2.5 border-b border-slate-200">Before (Baseline)</th>
-                          <th className="p-2.5 border-b border-slate-200">Simulated Pilot</th>
-                          <th className="p-2.5 border-b border-slate-200">Approved Target</th>
-                          <th className="p-2.5 border-b border-slate-200">Assessment</th>
+                          <th className="p-2.5">Metric</th>
+                          <th className="p-2.5">Before (Baseline)</th>
+                          <th className="p-2.5">Simulated Pilot</th>
+                          <th className="p-2.5">Approved Target</th>
+                          <th className="p-2.5">Assessment</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -354,7 +471,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                         p7.unlockScene(2);
                         p7.openDrawer('metric_literacy');
                       }}
-                      className="px-5 py-2 rounded-xl bg-[#FFD43B] text-slate-900 font-bold flex items-center gap-1.5 cursor-pointer"
+                      className={primaryBtn(true)}
                     >
                       Understanding Performance Metrics (Scene 02)
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -368,22 +485,22 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     {PHASE7_METRIC_DEFINITIONS.map((d) => (
-                      <div key={d.term} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                        <p className="font-bold text-[#064E3B]">{d.term}</p>
+                      <div key={d.term} className={tile}>
+                        <p className="font-bold text-[#0B1F19]">{d.term}</p>
                         <p className="text-[11px] mt-0.5">{d.desc}</p>
                       </div>
                     ))}
                   </div>
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
-                    <p className="font-bold text-[#064E3B]">Categorize Pilot Metrics</p>
+                  <div className={`${card} space-y-2 p-4`}>
+                    <p className={eyebrow}>Categorize Pilot Metrics</p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {PHASE7_CATEGORIZABLE_METRICS.map((m) => (
-                        <div key={m.id} className="p-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2">
+                        <div key={m.id} className="flex items-center justify-between gap-2 rounded-xl bg-[#F6F8F7] p-2.5">
                           <span className="font-semibold">{m.name}</span>
                           <select
                             value={p7.metricCategories[m.id] ?? ''}
                             onChange={(e) => p7.setMetricCategory(m.id, e.target.value)}
-                            className="rounded border border-slate-200 p-1"
+                            className={`${field} p-1.5`}
                           >
                             <option value="">Select category...</option>
                             {PHASE7_METRIC_CATEGORIES.map((c) => (
@@ -403,11 +520,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                         p7.unlockScene(3);
                         p7.openDrawer('observability_logs');
                       }}
-                      className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        allMcqsDone(s2Mcqs)
-                          ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
-                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                      }`}
+                      className={primaryBtn(Boolean(allMcqsDone(s2Mcqs)))}
                     >
                       AI Observability &amp; Logs (Scene 03)
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -420,19 +533,19 @@ export const NorthstarPhase7Overlay: React.FC = () => {
               {p7.activeDrawer === 'observability_logs' && (
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="font-bold text-[#064E3B]">Simulated Execution Log Explorer (Select failing logs to investigate)</p>
+                    <p className="font-bold text-[#0B1F19]">Simulated Execution Log Explorer (Select failing logs to investigate)</p>
                     <div className="flex gap-1.5">
                       <button
                         type="button"
                         onClick={() => setLogFilter('ALL')}
-                        className={`px-3 py-1 rounded-lg border font-bold cursor-pointer ${logFilter === 'ALL' ? 'bg-[#064E3B] text-white' : 'bg-white border-slate-200'}`}
+                        className={`px-3 py-1 rounded-lg border font-bold cursor-pointer ${logFilter === 'ALL' ? 'border-[#0B1F19] bg-[#0B1F19] text-white' : 'bg-white border-[#E3EAE6]'}`}
                       >
                         All ({PHASE7_EXECUTION_LOGS.length})
                       </button>
                       <button
                         type="button"
                         onClick={() => setLogFilter('ERRORS')}
-                        className={`px-3 py-1 rounded-lg border font-bold cursor-pointer ${logFilter === 'ERRORS' ? 'bg-rose-700 text-white' : 'bg-white border-slate-200'}`}
+                        className={`px-3 py-1 rounded-lg border font-bold cursor-pointer ${logFilter === 'ERRORS' ? 'border-[#7a1c10] bg-[#7a1c10] text-white' : 'bg-white border-[#E3EAE6]'}`}
                       >
                         Errors / Corrections ({PHASE7_EXECUTION_LOGS.filter((l) => l.finalStatus !== 'Completed').length})
                       </button>
@@ -442,16 +555,16 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                     {filteredLogs.map((l) => {
                       const checked = p7.investigatedLogIds.includes(l.id);
                       return (
-                        <div key={l.id} className="p-3 rounded-xl border border-slate-200 bg-white space-y-1">
+                        <div key={l.id} className={`${card} space-y-1 p-3 ${checked ? '!border-[#86d5a5]' : ''}`}>
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-mono font-bold text-[#064E3B]">{l.id} · {l.category} · {l.model}</span>
+                            <span className="font-mono font-bold text-[#0B1F19]">{l.id} · {l.category} · {l.model}</span>
                             <div className="flex items-center gap-2">
                               <span className="text-[11px] text-slate-500">{l.tokensIn}+{l.tokensOut} tok · {l.latencyMs}ms · Schema: {l.schemaValid ? 'Valid' : 'Invalid'}</span>
                               <button
                                 type="button"
                                 onClick={() => p7.toggleInvestigatedLog(l.id)}
                                 className={`px-2.5 py-0.5 rounded-lg text-[11px] font-bold cursor-pointer ${
-                                  checked ? 'bg-emerald-100 text-[#064E3B]' : 'bg-slate-100 text-slate-700'
+                                  checked ? 'bg-[#EAF9F0] text-[#0B3B2E]' : 'bg-[#0B1F19] text-[#FFD43B]'
                                 }`}
                               >
                                 {checked ? 'Investigated ✓' : 'Mark Investigated'}
@@ -469,7 +582,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                     placeholder="Root-cause findings from EXE-902 (incorrect classification) & EXE-903 (retrieval failure) (min 15 chars)..."
                     value={p7.logInvestigationNote}
                     onChange={(e) => p7.setLogInvestigationNote(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 p-2"
+                    className={`${field} w-full p-3`}
                   />
                   <div className="space-y-2.5">{s3Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
                   <div className="flex justify-end">
@@ -480,11 +593,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                         p7.unlockScene(4);
                         p7.openDrawer('eval_dataset');
                       }}
-                      className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        p7.investigatedLogIds.length >= 2 && p7.logInvestigationNote.trim().length >= 15 && allMcqsDone(s3Mcqs)
-                          ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
-                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                      }`}
+                      className={primaryBtn(Boolean(p7.investigatedLogIds.length >= 2 && p7.logInvestigationNote.trim().length >= 15 && allMcqsDone(s3Mcqs)))}
                     >
                       30-Case Evaluation Dataset (Scene 04)
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -497,19 +606,19 @@ export const NorthstarPhase7Overlay: React.FC = () => {
               {p7.activeDrawer === 'eval_dataset' && (
                 <div className="space-y-4">
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className={tile}>
                       <span className="text-slate-500">Evaluated</span>
                       <p className="font-bold text-sm">{evalMetrics.evaluated} / {evalMetrics.totalCases}</p>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className={tile}>
                       <span className="text-slate-500">Matches</span>
-                      <p className="font-bold text-sm text-[#064E3B]">{evalMetrics.matches}</p>
+                      <p className="font-bold text-sm text-[#0B1F19]">{evalMetrics.matches}</p>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className={tile}>
                       <span className="text-slate-500">Mismatches</span>
                       <p className="font-bold text-sm text-rose-700">{evalMetrics.mismatches}</p>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className={tile}>
                       <span className="text-slate-500">Measured Accuracy</span>
                       <p className="font-bold text-sm">{evalMetrics.accuracyPct}%</p>
                     </div>
@@ -527,9 +636,9 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                     {PHASE7_EVAL_DATASET.map((c) => {
                       const rec = p7.evalAssessments[c.id];
                       return (
-                        <div key={c.id} className="p-2.5 rounded-xl border border-slate-200 bg-white grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                        <div key={c.id} className={`${card} grid grid-cols-1 items-center gap-2 p-3 sm:grid-cols-12`}>
                           <div className="sm:col-span-6">
-                            <p className="font-bold text-[#064E3B]">{c.id} · {c.category}</p>
+                            <p className="font-bold text-[#0B1F19]">{c.id} · {c.category}</p>
                             <p className="text-[11px]">{c.scenario}</p>
                             <p className="text-[10px] text-slate-500">Expected: {c.expectedClass} → {c.expectedRouting} ({c.expectedApproval}, {c.expectedPolicy})</p>
                             <p className="text-[10px] text-[#0F766E]">Simulated Output: {c.simulatedModelOutput}</p>
@@ -543,7 +652,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                             <select
                               value={rec?.verdict ?? ''}
                               onChange={(e) => p7.setEvalCase(c.id, e.target.value as EvalVerdict)}
-                              className="w-full rounded border border-slate-200 p-1"
+                              className={`${field} w-full p-1.5`}
                             >
                               <option value="">Verdict...</option>
                               <option value="Match">Match</option>
@@ -556,7 +665,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                               value={rec?.note ?? ''}
                               onChange={(e) => p7.setEvalCase(c.id, rec?.verdict ?? '', e.target.value)}
                               placeholder="Eval note..."
-                              className="w-full rounded border border-slate-200 px-2 py-1"
+                              className={`${field} w-full px-2 py-1.5`}
                             />
                           </div>
                         </div>
@@ -572,11 +681,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                         p7.unlockScene(5);
                         p7.openDrawer('unit_economics');
                       }}
-                      className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        evalMetrics.evaluated >= 15 && allMcqsDone(s4Mcqs)
-                          ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
-                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                      }`}
+                      className={primaryBtn(Boolean(evalMetrics.evaluated >= 15 && allMcqsDone(s4Mcqs)))}
                     >
                       Unit Economics Calculator (Scene 05)
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -607,7 +712,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                           type="number"
                           value={p7.econInputs[k]}
                           onChange={(e) => p7.updateEconInputs({ [k]: Math.max(0, Number(e.target.value) || 0) })}
-                          className="w-full mt-0.5 rounded border border-slate-200 px-2 py-1"
+                          className={`${field} mt-0.5 w-full px-2 py-1.5`}
                         />
                       </div>
                     ))}
@@ -615,17 +720,17 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
                       <span className="text-slate-600 flex items-center gap-1"><Calculator className="w-3 h-3" /> Cost / Complaint</span>
-                      <p className="font-bold text-sm text-[#064E3B]">${econ.costPerComplaint.toFixed(2)}</p>
+                      <p className="font-bold text-sm text-[#0B1F19]">${econ.costPerComplaint.toFixed(2)}</p>
                     </div>
                     <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
                       <span className="text-slate-600">Monthly / Annual Savings</span>
-                      <p className="font-bold text-sm text-[#064E3B]">${Math.round(econ.monthlySavings).toLocaleString()} / ${Math.round(econ.annualizedSavings).toLocaleString()}</p>
+                      <p className="font-bold text-sm text-[#0B1F19]">${Math.round(econ.monthlySavings).toLocaleString()} / ${Math.round(econ.annualizedSavings).toLocaleString()}</p>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className={tile}>
                       <span className="text-slate-600">Payback / ROI</span>
                       <p className="font-bold text-sm">{Number.isFinite(econ.paybackMonths) ? `${econ.paybackMonths.toFixed(1)} mo` : 'N/A'} · {econ.roiPct.toFixed(0)}%</p>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className={tile}>
                       <span className="text-slate-600">Break-Even Volume</span>
                       <p className="font-bold text-sm">{Number.isFinite(econ.breakEvenVolume) ? `${econ.breakEvenVolume}/mo` : 'N/A'}</p>
                     </div>
@@ -635,7 +740,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                     placeholder="Distinguish operational capacity released (analysts freed) from realized cash savings (min 15 chars)..."
                     value={p7.econInputs.capacityVsCashNote}
                     onChange={(e) => p7.updateEconInputs({ capacityVsCashNote: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 p-2"
+                    className={`${field} w-full p-3`}
                   />
                   <div className="space-y-2.5">{s5Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
                   <div className="flex justify-end">
@@ -646,11 +751,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                         p7.unlockScene(6);
                         p7.openDrawer('backlog_rice');
                       }}
-                      className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        p7.econInputs.capacityVsCashNote.trim().length >= 15 && allMcqsDone(s5Mcqs)
-                          ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
-                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                      }`}
+                      className={primaryBtn(Boolean(p7.econInputs.capacityVsCashNote.trim().length >= 15 && allMcqsDone(s5Mcqs)))}
                     >
                       RICE Backlog Prioritization (Scene 06)
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -662,7 +763,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
               {/* SCENE 06: BACKLOG & RICE */}
               {p7.activeDrawer === 'backlog_rice' && (
                 <div className="space-y-4">
-                  <p className="text-[11px] bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+                  <p className="rounded-xl border-l-4 border-[#FFD43B] bg-[#FFFBEA] p-3 text-xs">
                     <strong>RICE = (Reach × Impact × Confidence) / Effort.</strong> Safety-critical fixes must be prioritized over ordinary feature improvements.
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -673,13 +774,12 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                         <button
                           key={item.id}
                           type="button"
+                          aria-pressed={sel}
                           onClick={() => p7.toggleBacklogItem(item.id)}
-                          className={`text-left p-2.5 rounded-xl border cursor-pointer ${
-                            sel ? 'bg-emerald-50 border-[#064E3B]' : 'bg-white border-slate-200'
-                          }`}
+                          className={`rounded-2xl border-2 p-3 text-left transition-all cursor-pointer ${pickable(sel)}`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-[#064E3B]">{item.title}</span>
+                            <span className="font-bold text-[#0B1F19]">{item.title}</span>
                             <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100">RICE: {rice}</span>
                           </div>
                           {item.safetyCritical && (
@@ -697,7 +797,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                     placeholder="Justify trade-offs and why safety-critical items take priority (min 12 chars)..."
                     value={p7.backlogJustification}
                     onChange={(e) => p7.setBacklogJustification(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 p-2"
+                    className={`${field} w-full p-3`}
                   />
                   <div className="space-y-2.5">{s6Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
                   <div className="flex justify-end">
@@ -708,11 +808,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                         p7.unlockScene(7);
                         p7.openDrawer('improvement_exp');
                       }}
-                      className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        p7.selectedBacklogIds.length >= 3 && p7.backlogJustification.trim().length >= 12 && allMcqsDone(s6Mcqs)
-                          ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
-                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                      }`}
+                      className={primaryBtn(Boolean(p7.selectedBacklogIds.length >= 3 && p7.backlogJustification.trim().length >= 12 && allMcqsDone(s6Mcqs)))}
                     >
                       Continuous Improvement Experiment (Scene 07)
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -731,12 +827,10 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                         type="button"
                         disabled={!cfg.governanceCompliant}
                         onClick={() => p7.setExperimentConfig(cfg.id)}
-                        className={`text-left p-3 rounded-xl border ${
+                        className={`rounded-2xl border-2 p-3 text-left transition-all ${
                           !cfg.governanceCompliant
                             ? 'bg-rose-50 border-rose-200 text-rose-800 opacity-75 cursor-not-allowed'
-                            : p7.selectedExperimentConfig === cfg.id
-                            ? 'bg-emerald-50 border-[#064E3B] cursor-pointer'
-                            : 'bg-white border-slate-200 cursor-pointer'
+                            : `cursor-pointer ${pickable(p7.selectedExperimentConfig === cfg.id)}`
                         }`}
                       >
                         <p className="font-bold">{cfg.label}</p>
@@ -764,7 +858,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                           value={p7.experimentDesign[k]}
                           onChange={(e) => p7.updateExperimentDesign({ [k]: e.target.value })}
                           placeholder={`Specify ${label.toLowerCase()}...`}
-                          className="w-full mt-0.5 rounded border border-slate-200 px-2 py-1"
+                          className={`${field} mt-0.5 w-full px-2 py-1.5`}
                         />
                       </div>
                     ))}
@@ -778,11 +872,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                         p7.unlockScene(8);
                         p7.openDrawer('stakeholder_review');
                       }}
-                      className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        p7.selectedExperimentConfig && Object.values(p7.experimentDesign).every((v) => v.trim().length >= 6) && allMcqsDone(s7Mcqs)
-                          ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
-                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                      }`}
+                      className={primaryBtn(Boolean(p7.selectedExperimentConfig && Object.values(p7.experimentDesign).every((v) => v.trim().length >= 6) && allMcqsDone(s7Mcqs)))}
                     >
                       Stakeholder Performance Review (Scene 08)
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -811,7 +901,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                           value={p7.stakeholderComm[k]}
                           onChange={(e) => p7.updateStakeholderComm({ [k]: e.target.value })}
                           placeholder={`Enter ${label.toLowerCase()}...`}
-                          className="w-full mt-0.5 rounded border border-slate-200 px-2 py-1"
+                          className={`${field} mt-0.5 w-full px-2 py-1.5`}
                         />
                       </div>
                     ))}
@@ -821,7 +911,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                     <select
                       value={p7.stakeholderComm.expandPilotDecision}
                       onChange={(e) => p7.updateStakeholderComm({ expandPilotDecision: e.target.value as typeof p7.stakeholderComm.expandPilotDecision })}
-                      className="w-full mt-0.5 rounded border border-slate-200 p-1.5"
+                      className={`${field} mt-0.5 w-full p-2`}
                     >
                       <option value="">Select recommendation...</option>
                       <option value="Hold & Optimize First">Hold Expansion — Improve Accuracy &amp; Re-validate First</option>
@@ -837,11 +927,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                         p7.unlockScene(9);
                         p7.openDrawer('optimization_scorecard');
                       }}
-                      className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        allMcqsDone(s8Mcqs)
-                          ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
-                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                      }`}
+                      className={primaryBtn(Boolean(allMcqsDone(s8Mcqs)))}
                     >
                       Optimization Report &amp; Scorecard (Scene 09)
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -854,27 +940,27 @@ export const NorthstarPhase7Overlay: React.FC = () => {
               {(p7.activeDrawer === 'optimization_scorecard' || p7.activeDrawer === 'phase7_complete') && (
                 <div className="space-y-4">
                   <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className={tile}>
                       <span className="text-slate-500">Metrics (Q1–Q5)</span>
                       <p className="font-bold text-sm">{totals.metricLiteracyPoints}/20</p>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className={tile}>
                       <span className="text-slate-500">Logs (Q6–Q10)</span>
                       <p className="font-bold text-sm">{totals.perfObservabilityMcqPoints}/10</p>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className={tile}>
                       <span className="text-slate-500">Eval (Q11–Q15)</span>
                       <p className="font-bold text-sm">{totals.modelEvalMcqPoints}/10</p>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className={tile}>
                       <span className="text-slate-500">Econ (Q16–Q20)</span>
                       <p className="font-bold text-sm">{totals.unitEconMcqPoints}/10</p>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className={tile}>
                       <span className="text-slate-500">Opt (Q21–Q25)</span>
                       <p className="font-bold text-sm">{totals.optimizationMcqPoints}/10</p>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className={tile}>
                       <span className="text-slate-500">Practicals Q26–28*</span>
                       <p className="font-bold text-sm">{totals.q26Points + totals.q27Points + totals.q28Points}/40</p>
                     </div>
@@ -882,22 +968,25 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                   <p className="text-[11px] text-slate-500">
                     *Practicals (Q26 Logs/Eval: {totals.q26Points}/20 · Q27 Econ: {totals.q27Points}/10 · Q28 Backlog/Exp: {totals.q28Points}/10) are provisional pending instructor review.
                   </p>
-                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                    <p className="font-bold text-[#064E3B] flex items-center gap-1.5">
-                      <BarChart3 className="w-4 h-4" /> Phase 7 Status: {p7.approvedForPhase8 ? 'Approved for Phase 8 Closure' : p7.reportSubmitted ? 'Submitted — Awaiting Instructor Approval' : 'Draft'}
+                  <div className="flex flex-wrap items-center gap-5 rounded-3xl bg-[#0B1F19] p-5 text-white">
+                    <ScoreRing value={totals.total} size={72} />
+                    <div className="min-w-[220px] flex-1 space-y-1">
+                    <p className="flex items-center gap-1.5 text-base font-extrabold">
+                      <BarChart3 className="w-4 h-4 text-[#FFD43B]" /> Phase 7 Status: {p7.approvedForPhase8 ? 'Approved for Phase 8 Closure' : p7.reportSubmitted ? 'Submitted — Awaiting Instructor Approval' : 'Draft'}
                     </p>
-                    {p7.instructorFeedback && <p className="text-[#064E3B]"><strong>Instructor Feedback:</strong> {p7.instructorFeedback}</p>}
+                    {p7.instructorFeedback && <p className="text-white/85"><strong>Instructor Feedback:</strong> {p7.instructorFeedback}</p>}
                     {p7.approvedForPhase8 && (
-                      <p className="text-[#064E3B] font-semibold flex items-center gap-1 mt-1">
+                      <p className="text-[#4ADE80] font-semibold flex items-center gap-1 mt-1">
                         <CheckCircle2 className="w-4 h-4" /> Phase 8 Unlocked! Proceed to Project Closure &amp; Client Handover.
                       </p>
                     )}
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => downloadNorthstarPhase7Pdf(learnerName, p7)}
-                      className="px-4 py-2 rounded-xl border border-slate-200 font-bold flex items-center gap-1.5 cursor-pointer"
+                      className={ghostBtn}
                     >
                       <Download className="w-4 h-4 text-[#0F766E]" />
                       Download AI Performance &amp; Impact Report PDF
@@ -911,11 +1000,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                         const res = useNorthstarPhase8Store.getState().enterPhase8(false);
                         if (res.entered) p7.closeDrawer();
                       }}
-                      className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        canEnterPhase8
-                          ? 'bg-[#064E3B] text-[#FFD43B] cursor-pointer'
-                          : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                      }`}
+                      className={primaryBtn(canEnterPhase8)}
                     >
                       Enter Phase 8 — Project Closure
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -924,7 +1009,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => p7.submitOptimizationReport()}
-                        className="px-5 py-2 rounded-xl bg-[#064E3B] text-white font-bold cursor-pointer"
+                        className="rounded-xl bg-[#0B1F19] px-5 py-3 text-sm font-bold text-white hover:bg-[#12332a] cursor-pointer"
                       >
                         Submit Optimization Report
                       </button>
@@ -941,7 +1026,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                       value={newNote}
                       onChange={(e) => setNewNote(e.target.value)}
                       placeholder="Add Phase 7 performance/economics note..."
-                      className="flex-1 rounded-lg border border-slate-200 px-3 py-1.5"
+                      className={`${field} flex-1 px-3 py-2`}
                     />
                     <button
                       type="button"
@@ -950,22 +1035,23 @@ export const NorthstarPhase7Overlay: React.FC = () => {
                         p7.addNote(`Scene ${p7.scene}`, newNote.trim());
                         setNewNote('');
                       }}
-                      className="px-4 py-1.5 rounded-lg bg-[#064E3B] text-white font-bold cursor-pointer"
+                      className={primaryBtn(true)}
                     >
                       Save Note
                     </button>
                   </div>
                   {p7.notes.map((n) => (
-                    <div key={n.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex justify-between gap-2">
+                    <div key={n.id} className={`${card} flex justify-between gap-2 p-3`}>
                       <span><strong>[{n.source}]</strong> {n.text}</span>
                       <button type="button" onClick={() => p7.removeNote(n.id)} className="text-rose-600 cursor-pointer">Delete</button>
                     </div>
                   ))}
                 </div>
               )}
+              </div>
             </div>
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
     </>
   );

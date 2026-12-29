@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowRight,
+  Check,
   CheckCircle2,
   Download,
   NotebookPen,
   PauseCircle,
   Play,
   ShieldCheck,
-  Users,
   X,
 } from 'lucide-react';
 import {
@@ -22,6 +23,7 @@ import {
   Phase6McqOptionKey,
 } from '../data/northstarPhase6Data';
 import {
+  Phase6DrawerMode,
   ReadinessStatus,
   computePhase6Totals,
   computeReadinessSummary,
@@ -33,64 +35,169 @@ import { useNorthstarPhase4Store } from '../store/useNorthstarPhase4Store';
 import { useNorthstarPhase2Store } from '../store/useNorthstarPhase2Store';
 import { isCohortPhaseUnlocked, subscribeCohortState } from '../store/cohortSync';
 import { useSimulationStore } from '../store/useSimulationStore';
+import { formatClock, useGameStore } from '../store/useGameStore';
+import { PHASE6_SCRIPT } from '../data/game/phase6';
 import { downloadNorthstarPhase6Pdf } from '../utils/northstarPhase6Pdf';
+import { CAST, CastId, Portrait, Reaction, ScoreRing, card, eyebrow, primaryBtn } from './phase1/ui';
+import { actionBarClass } from './game/actionBar';
+
+const SPEAKERS: Record<string, CastId> = {
+  'Ravi Menon': 'ravi',
+  'Ankit Rao': 'ankit',
+  'Meera Iyer': 'meera',
+  'Anjali Mehta': 'anjali',
+  'Vikram Shah': 'vikram',
+  'Sneha Joshi': 'sneha',
+};
+
+/** Who sits in the left rail of each drawer, and what they are saying. */
+const DRAWER_META: Record<Exclude<Phase6DrawerMode, null>, { who: CastId; mission: number | null; quote: string }> = {
+  deploy_kickoff: { who: 'ravi', mission: 1, quote: 'Tested is one thing. Live is another. Show me you know the difference.' },
+  deploy_strategy: { who: 'ankit', mission: 2, quote: 'I can release the workflow. You tell me how far, how fast, and how we get back.' },
+  readiness_review: { who: 'sneha', mission: 3, quote: 'Twelve lines. I will read every one.' },
+  change_mgmt: { who: 'meera', mission: 4, quote: 'These are people, not seats. Answer their worries one by one.' },
+  training_sop: { who: 'meera', mission: 5, quote: 'New tool, new job. Show me what they will practise.' },
+  pilot_planner: { who: 'ankit', mission: 6, quote: 'Give me the limits and who is watching. Then we switch on the simulation.' },
+  incident_response: { who: 'sneha', mission: 7, quote: 'It was caught before any money moved. I still need the full report.' },
+  pilot_scorecard: { who: 'ravi', mission: 8, quote: 'Put it in front of them. Then we see what they decide.' },
+  phase6_complete: { who: 'anjali', mission: 8, quote: 'You have your pilot. Now show me it works.' },
+  p6_notes_drawer: { who: 'you', mission: null, quote: 'Write down what you will need later.' },
+};
+
+const field =
+  'w-full rounded-xl border-2 border-[#E3EAE6] bg-white px-3 py-2 text-[13px] text-[#0B1F19] focus:border-[#0F766E] focus:outline-none';
+const fieldLabel = 'text-[11px] font-bold text-[#23352d]';
+const sectionTitle = 'text-[15px] font-extrabold text-[#0B1F19]';
+const softBtn =
+  'inline-flex items-center justify-center gap-2 rounded-xl border-2 border-[#E3EAE6] bg-white px-4 py-2.5 text-[13px] font-bold text-[#0B1F19] hover:border-[#0F766E] cursor-pointer';
+const darkBtn = (enabled: boolean) =>
+  `inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold ${
+    enabled ? 'bg-[#0B1F19] text-[#FFD43B] hover:bg-[#12332a] cursor-pointer' : 'bg-[#E8EDEA] text-[#8a9a92] cursor-not-allowed'
+  }`;
+
+const Initials: React.FC<{ name: string; size: number }> = ({ name, size }) => (
+  <span
+    role="img"
+    aria-label={name}
+    className="flex shrink-0 items-center justify-center rounded-2xl bg-[#CDF5E4] text-xs font-extrabold text-[#0B3B2E]"
+    style={{ width: size, height: size }}
+  >
+    {name
+      .split(' ')
+      .map((part) => part[0])
+      .join('')
+      .slice(0, 2)}
+  </span>
+);
+
+const Face: React.FC<{ name: string; size: number }> = ({ name, size }) =>
+  SPEAKERS[name] ? <Portrait who={SPEAKERS[name]} size={size} /> : <Initials name={name} size={size} />;
+
+/** The person who asked answers back. Imran has no portrait in the shared cast, so he gets his initials. */
+const Answer: React.FC<{ speaker: string; ok: boolean; text: string }> = ({ speaker, ok, text }) => {
+  const who = SPEAKERS[speaker];
+  if (who) return <Reaction who={who} ok={ok} text={text} />;
+  return (
+    <motion.div
+      key={text}
+      initial={{ opacity: 0, x: -14 }}
+      animate={{ opacity: 1, x: 0 }}
+      className={`flex items-start gap-3 rounded-2xl p-3 ${ok ? 'bg-[#EAF9F0] text-[#0B3B2E]' : 'bg-[#FFF7E8] text-[#7c4a03]'}`}
+    >
+      <Initials name={speaker} size={40} />
+      <div className="min-w-0 flex-1">
+        <p className="text-[11px] font-bold uppercase tracking-wider">
+          {speaker.split(' ')[0]} {ok ? 'is with you' : 'pushes back'}
+        </p>
+        <p className="text-[13px] font-semibold leading-snug">{text}</p>
+        {!ok && <p className="mt-1 text-xs">Have another go.</p>}
+      </div>
+    </motion.div>
+  );
+};
+
+const OptionButton: React.FC<{
+  letter: Phase6McqOptionKey;
+  text: string;
+  state: 'idle' | 'right' | 'wrong';
+  onClick: () => void;
+}> = ({ letter, text, state, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    aria-pressed={state !== 'idle'}
+    className={`group flex w-full cursor-pointer items-center gap-3 rounded-xl border-2 p-3 text-left text-[13px] leading-snug transition-all ${
+      state === 'right'
+        ? 'border-[#16a34a] bg-[#EAF9F0] font-semibold text-[#0B3B2E]'
+        : state === 'wrong'
+          ? 'border-[#f59e0b] bg-[#FFF7E8] font-semibold text-[#7c4a03]'
+          : 'border-[#E3EAE6] bg-white text-[#23352d] hover:-translate-y-px hover:border-[#0F766E] hover:shadow-md'
+    }`}
+  >
+    <span
+      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-extrabold ${
+        state === 'right'
+          ? 'bg-[#16a34a] text-white'
+          : state === 'wrong'
+            ? 'bg-[#f59e0b] text-white'
+            : 'bg-[#F1F5F3] text-[#5b6b64] group-hover:bg-[#0F766E] group-hover:text-white'
+      }`}
+    >
+      {state === 'right' ? <Check className="h-4 w-4" strokeWidth={3} /> : letter}
+    </span>
+    <span>{text}</span>
+  </button>
+);
 
 const McqBlock: React.FC<{ q: (typeof PHASE6_MCQS)[number] }> = ({ q }) => {
   const ans = useNorthstarPhase6Store((s) => s.mcqAnswers[q.id]);
   const submitMcq = useNorthstarPhase6Store((s) => s.submitMcq);
   const picked = ans?.selected;
-  const ok = ans?.isCorrectLatest;
-  const retryCredit = q.points > 1 ? Math.max(1, q.points - 1) : 1;
+  const ok = Boolean(ans?.isCorrectLatest);
 
   return (
-    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0F766E]">
-          {q.title} · {q.certification} · {q.points} pts
+    <div className={`${card} space-y-3 p-4`}>
+      <div className="flex items-center gap-3">
+        <Face name={q.speaker} size={36} />
+        <span className={eyebrow}>
+          {q.title} · {q.certification}
         </span>
-        {ans && (
-          <span
-            className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-              ok ? 'bg-emerald-100 text-[#064E3B]' : 'bg-amber-100 text-amber-900'
-            }`}
-          >
-            {ok ? `+${ans.isCorrectFirstTry ? q.points : retryCredit} pts` : 'Revise'}
-          </span>
-        )}
       </div>
-      <p className="text-xs font-bold text-slate-900">
+      <p className="text-[15px] font-bold leading-snug text-[#0B1F19]">
         {q.speaker}: “{q.prompt}”
       </p>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-        {(['A', 'B', 'C', 'D'] as Phase6McqOptionKey[]).map((key) => {
-          const isSel = picked === key;
-          return (
-            <button
-              key={key}
-              type="button"
-              onClick={() => submitMcq(q.id, key)}
-              className={`text-left p-2.5 rounded-lg border text-xs flex items-start gap-2 cursor-pointer transition-colors ${
-                isSel
-                  ? ok
-                    ? 'bg-emerald-50 border-[#064E3B] text-[#064E3B] font-semibold'
-                    : 'bg-amber-50 border-amber-400 text-amber-950 font-semibold'
-                  : 'bg-white border-slate-200 hover:border-[#0F766E] text-slate-800'
-              }`}
-            >
-              <span className="w-4 h-4 rounded bg-slate-100 text-[10px] font-bold flex items-center justify-center shrink-0">
-                {key}
-              </span>
-              <span>{q.options[key]}</span>
-            </button>
-          );
-        })}
+      <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+        {(['A', 'B', 'C', 'D'] as Phase6McqOptionKey[]).map((key) => (
+          <OptionButton
+            key={key}
+            letter={key}
+            text={q.options[key]}
+            state={picked === key ? (ok ? 'right' : 'wrong') : 'idle'}
+            onClick={() => submitMcq(q.id, key)}
+          />
+        ))}
       </div>
-      {ans && picked && (
-        <p className={`text-[11px] font-medium ${ok ? 'text-[#064E3B]' : 'text-amber-800'}`}>
-          {ok ? q.correctFeedback : q.optionExplanations[picked]}
-        </p>
-      )}
+      {ans && picked && <Answer speaker={q.speaker} ok={ok} text={ok ? q.correctFeedback : q.optionExplanations[picked]} />}
     </div>
+  );
+};
+
+/** The same clock as the HUD, kept in sight while a drawer covers it. */
+const DrawerClock: React.FC = () => {
+  const remaining = useGameStore((s) => s.runs[6]?.remaining);
+  if (remaining === undefined) return null;
+  const late = remaining === 0;
+  const hot = remaining <= 180;
+  return (
+    <span
+      role="timer"
+      aria-label={late ? `${PHASE6_SCRIPT.deadline} has started` : `${formatClock(remaining)} until the ${PHASE6_SCRIPT.deadline}`}
+      className={`rounded-xl px-3 py-1.5 font-mono text-sm font-extrabold tabular-nums text-white ${
+        hot ? 'animate-pulse bg-[#7a1c10]' : 'bg-[#0B1F19]'
+      }`}
+    >
+      {late ? 'LIVE' : formatClock(remaining)}
+    </span>
   );
 };
 
@@ -98,6 +205,8 @@ export const NorthstarPhase6Overlay: React.FC = () => {
   const activeProject = useSimulationStore((s) => s.activeProject);
   const learnerName = useSimulationStore((s) => s.playerCustomization.displayName) || 'PM Learner';
   const interactWithCharacter = useSimulationStore((s) => s.interactWithCharacter);
+  const menuOpen = useGameStore((s) => s.menuOpen);
+  const dialogueOpen = useSimulationStore((s) => Boolean(s.activeDialogueNodeId));
 
   const p2 = useNorthstarPhase2Store();
   const p4 = useNorthstarPhase4Store();
@@ -134,7 +243,7 @@ export const NorthstarPhase6Overlay: React.FC = () => {
       ro?.disconnect();
       window.removeEventListener('resize', measureHud);
     };
-  }, [activeProject, p6.phase6Active, p7Active, p6.scene]);
+  }, [activeProject, p6.phase6Active, p7Active, p6.scene, menuOpen]);
 
   void cohortTick;
   const p7CohortUnlocked = isCohortPhaseUnlocked(7);
@@ -216,57 +325,64 @@ export const NorthstarPhase6Overlay: React.FC = () => {
   const allMcqsDone = (list: typeof PHASE6_MCQS) =>
     list.every((m) => Boolean(p6.mcqAnswers[m.id]?.isCorrectLatest));
 
+  const meta = p6.activeDrawer ? DRAWER_META[p6.activeDrawer] : null;
+  const approved = p6.phase6Outcome === 'Approved for controlled pilot';
+  const verdict = approved
+    ? p6.instructorReviewed
+      ? 'Approved for a controlled pilot. Stay inside the limits you set.'
+      : 'The package meets the bar. Final authorization is still with your instructor.'
+    : p6.phase6Outcome === 'Conditional approval'
+      ? 'Conditional approval. Close the open items before we start.'
+      : 'Not yet. Revise the package and send it again.';
+
   return (
     <>
       {p6.phase6Paused && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 text-center space-y-3 shadow-2xl border border-slate-200">
-            <PauseCircle className="w-10 h-10 text-amber-500 mx-auto" />
-            <h3 className="text-lg font-extrabold text-slate-900">Phase 6 Paused by Instructor</h3>
-            <p className="text-xs text-slate-600">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#04120E]/85 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md space-y-3 rounded-3xl border border-white/10 bg-[#0B1F19] p-6 text-center text-white shadow-2xl">
+            <PauseCircle className="mx-auto h-10 w-10 text-[#FFD43B]" />
+            <h3 className="text-lg font-extrabold">Phase 6 Paused by Instructor</h3>
+            <p className="text-sm text-white/70">
               Deployment &amp; Change Management debrief is paused. Resume when your instructor unlocks discussion.
             </p>
           </div>
         </div>
       )}
 
-      {/* Top-Center Phase 6 Pill */}
+      {/* Phase 6 action pill. Under the clock in the game HUD, under the top bar when the menu is open. */}
       <div
         data-testid="phase6-action-pill"
-        style={{ top: `${pillTopOffset}px` }}
-        className="fixed left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-4xl flex flex-wrap items-center justify-center gap-2 bg-white/95 backdrop-blur-md border border-[#064E3B]/20 shadow-lg rounded-2xl px-3 py-1.5"
+        style={menuOpen ? { top: `${pillTopOffset}px` } : undefined}
+        className={actionBarClass(menuOpen, dialogueOpen)}
       >
         {p6.practiceMode && (
-          <span className="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-extrabold uppercase tracking-wider">
+          <span data-keep className="rounded-full bg-[#FFF7E8] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#7c4a03]">
             Practice Mode (Prior Phase Unapproved)
           </span>
         )}
-        <span className="px-2.5 py-1 rounded-lg bg-[#064E3B] text-[#FFD43B] text-[11px] font-bold">
+        <span className="rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-bold text-[#FFD43B]">
           Phase 6 · Scene {String(p6.scene).padStart(2, '0')}/08
-        </span>
-        <span className="text-xs font-bold text-slate-800 px-1">
-          Score: {totals.total}/100
         </span>
         <button
           type="button"
           onClick={handleNextStep}
-          className="px-3.5 py-1.5 rounded-xl bg-[#FFD43B] hover:bg-amber-300 text-slate-900 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+          className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#FFD43B] px-3 py-1.5 text-xs font-bold text-[#0B1F19] transition-colors hover:bg-[#ffdc5c]"
         >
           {nextLabels[p6.scene] ?? 'Continue Phase 6'}
-          <ArrowRight className="w-3.5 h-3.5" />
+          <ArrowRight className="h-3.5 w-3.5" />
         </button>
         <button
           type="button"
           onClick={() => p6.openDrawer('p6_notes_drawer')}
-          className="px-3 py-1.5 rounded-xl border border-slate-200 hover:border-[#0F766E] text-slate-700 font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
+          className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold hover:bg-white/20"
         >
-          <NotebookPen className="w-3.5 h-3.5 text-[#0F766E]" />
+          <NotebookPen className="h-3.5 w-3.5 text-[#FFD43B]" />
           Notes &amp; P1–5 Ref ({p6.notes.length})
         </button>
         <button
           type="button"
           onClick={p6.exitToPhase5}
-          className="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-[#0F766E] text-slate-600 text-[11px] font-semibold cursor-pointer"
+          className="cursor-pointer rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-white/80 hover:bg-white/20"
         >
           Phase 5
         </button>
@@ -279,780 +395,814 @@ export const NorthstarPhase6Overlay: React.FC = () => {
             const res = useNorthstarPhase7Store.getState().enterPhase7(false);
             if (res.entered) p6.closeDrawer();
           }}
-          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 ${
-            canEnterPhase7
-              ? 'bg-[#064E3B] text-[#FFD43B] cursor-pointer'
-              : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+          className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${
+            canEnterPhase7 ? 'cursor-pointer bg-[#FFD43B] text-[#0B1F19]' : 'cursor-not-allowed bg-white/5 text-white/40'
           }`}
         >
           Go to Phase 7
-          <ArrowRight className="w-3 h-3" />
+          <ArrowRight className="h-3 w-3" />
         </button>
       </div>
 
       {/* Modal Drawer */}
-      {p6.activeDrawer && (
-        <div className="fixed inset-0 z-40 bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-          <div className="bg-white w-full max-w-5xl max-h-[90vh] rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
-            <div className="px-5 py-3.5 bg-gradient-to-r from-[#064E3B] to-[#0F766E] text-white flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[10px] uppercase tracking-widest text-emerald-200 font-bold">
-                  Northstar Bank × Sahyadri Tech · Phase 6: Deployment &amp; Change Management
-                </p>
-                <h2 className="text-base font-extrabold">{drawerTitles[p6.activeDrawer]}</h2>
+      {p6.activeDrawer && meta && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#04120E]/70 p-3 backdrop-blur-sm sm:p-5">
+          <motion.div
+            key={p6.activeDrawer}
+            role="dialog"
+            aria-label={drawerTitles[p6.activeDrawer]}
+            initial={{ y: 24, opacity: 0, scale: 0.98 }}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            transition={{ type: 'spring', damping: 24, stiffness: 260 }}
+            className="flex h-[92vh] max-h-[860px] w-full max-w-[1120px] overflow-hidden rounded-3xl bg-[#F6F8F7] shadow-2xl"
+          >
+            {/* Left rail: who you are talking to */}
+            <aside className="relative hidden w-[264px] shrink-0 flex-col overflow-y-auto bg-[#0B1F19] p-5 text-white md:flex">
+              <div className="pointer-events-none absolute -left-24 -top-24 h-64 w-64 rounded-full bg-[#0F766E]/40 blur-3xl" />
+              <div className="relative">
+                <Portrait who={meta.who} size={88} />
+                <p className="mt-3 text-base font-bold">{meta.who === 'you' ? learnerName : CAST[meta.who].name}</p>
+                <p className="text-xs text-white/55">{CAST[meta.who].role}</p>
+                <p className="mt-4 rounded-2xl rounded-tl-md bg-white/10 p-3.5 text-[13px] leading-relaxed text-white/90">“{meta.quote}”</p>
               </div>
-              <button
-                type="button"
-                onClick={p6.closeDrawer}
-                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 overflow-y-auto space-y-4 text-xs text-slate-700">
-              {/* SCENE 01: DEPLOYMENT KICKOFF */}
-              {p6.activeDrawer === 'deploy_kickoff' && (
-                <div className="space-y-4">
-                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4">
-                    <p className="font-bold text-[#064E3B] text-sm">Ravi Menon (Delivery Head):</p>
-                    <p className="italic mt-1">
-                      “Your workflow has completed development and testing. But building a solution and successfully introducing it into a real organization are different challenges. We now need to prepare our teams and introduce this solution without disrupting Northstar&apos;s operations.”
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                      <p className="font-bold text-[#064E3B]">Retrieved Approved Artifacts</p>
-                      <p><strong>Charter Objective:</strong> {p2.charter.objectives || 'Reduce safe complaint TAT <=4h & cost <=$5/complaint'}</p>
-                      <p><strong>Pilot Scope:</strong> {p4.executionPlan.pilotScope || p2.charter.inScope || 'Routine duplicate-transaction complaints'}</p>
-                      <p><strong>Acceptance Criteria:</strong> {p4.executionPlan.acceptanceCriteriaSummary || '100% fraud HITL, JSON schema, audit trail'}</p>
-                    </div>
-                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                      <p className="font-bold text-[#064E3B]">Phase 5 UAT &amp; Defect Status</p>
-                      <p><strong>Workflow Validation:</strong> {p5.n8nValidation?.validStaticArchitecture ? 'Static Architecture Valid (10/10)' : 'Pending'}</p>
-                      <p><strong>UAT Outcome:</strong> {p5.uatOutcome}</p>
-                      <p><strong>Unresolved Non-Critical Defects:</strong> {p5.defects.filter((d) => d.status !== 'Resolved' && d.status !== 'Closed').length}</p>
-                    </div>
-                  </div>
-                  <div className="space-y-2.5">{s1Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      disabled={!allMcqsDone(s1Mcqs)}
-                      onClick={() => {
-                        p6.unlockScene(2);
-                        p6.openDrawer('deploy_strategy');
-                      }}
-                      className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        allMcqsDone(s1Mcqs)
-                          ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
-                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                      }`}
-                    >
-                      Proceed to Deployment Strategy (Scene 02)
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* SCENE 02: DEPLOYMENT STRATEGY */}
-              {p6.activeDrawer === 'deploy_strategy' && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                    {PHASE6_ENVIRONMENTS.map((e) => (
-                      <div key={e.term} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                        <p className="font-bold text-[#064E3B]">{e.term}</p>
-                        <p className="text-[11px] text-slate-600 mt-0.5">{e.detail}</p>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="space-y-2">
-                    <p className="font-bold text-[#064E3B]">Select Deployment Approach</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {PHASE6_DEPLOYMENT_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => p6.setDeployOption(opt.id, p6.deployJustification)}
-                          className={`text-left p-3 rounded-xl border cursor-pointer ${
-                            p6.selectedDeployOption === opt.id
-                              ? 'bg-emerald-50 border-[#064E3B] text-[#064E3B]'
-                              : 'bg-white border-slate-200 hover:border-[#0F766E]'
-                          }`}
-                        >
-                          <p className="font-bold">{opt.label}</p>
-                          <p className="text-[11px] mt-0.5">{opt.summary}</p>
-                          <p className="text-[10px] text-slate-500 mt-1">Risk: {opt.risk}</p>
-                        </button>
-                      ))}
-                    </div>
-                    <textarea
-                      rows={2}
-                      placeholder="Justify your chosen deployment strategy (min 15 chars)..."
-                      value={p6.deployJustification}
-                      onChange={(e) => p6.setDeployOption(p6.selectedDeployOption, e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 p-2"
+              <div className="relative mt-auto space-y-3 pt-5">
+                <p className="text-sm font-bold">Mission {p6.scene} of 8</p>
+                <div className="flex gap-1" aria-hidden>
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                    <span
+                      key={n}
+                      className={`h-1.5 flex-1 rounded-full ${n < p6.scene ? 'bg-[#4ADE80]' : n === p6.scene ? 'bg-[#FFD43B]' : 'bg-white/15'}`}
                     />
-                  </div>
-
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
-                    <p className="font-bold text-[#064E3B]">Deployment Strategy Builder (All 9 measurable entries required)</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {(
-                        [
-                          ['pilotScope', 'Pilot Scope'],
-                          ['eligibleCategories', 'Eligible Complaint Categories'],
-                          ['participatingAnalysts', 'Participating Analysts'],
-                          ['pilotDuration', 'Pilot Duration'],
-                          ['comparisonMethod', 'Comparison Methodology'],
-                          ['expansionCriteria', 'Expansion Criteria'],
-                          ['stopConditions', 'Stop Conditions'],
-                          ['rollbackTriggers', 'Rollback Triggers'],
-                          ['responsibleStakeholders', 'Responsible Stakeholders'],
-                        ] as const
-                      ).map(([k, label]) => (
-                        <div key={k}>
-                          <label className="font-semibold text-[11px]">{label}</label>
-                          <input
-                            value={p6.deployStrategy[k]}
-                            onChange={(e) => p6.updateDeployStrategy({ [k]: e.target.value })}
-                            placeholder={`Define ${label.toLowerCase()}...`}
-                            className="w-full mt-0.5 rounded border border-slate-200 bg-white px-2 py-1"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5">{s2Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
-
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      disabled={totals.q25Points < 6 || !allMcqsDone(s2Mcqs)}
-                      onClick={() => {
-                        p6.unlockScene(3);
-                        p6.openDrawer('readiness_review');
-                      }}
-                      className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        totals.q25Points >= 6 && allMcqsDone(s2Mcqs)
-                          ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
-                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                      }`}
-                    >
-                      Operational Readiness Review (Scene 03)
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* SCENE 03: OPERATIONAL READINESS REVIEW */}
-              {p6.activeDrawer === 'readiness_review' && (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
-                    <div>
-                      <span className="text-slate-500">Overall Readiness State:</span>
-                      <p className={`text-sm font-extrabold ${readiness.label === 'Ready for Controlled Pilot' ? 'text-[#064E3B]' : readiness.label === 'Conditionally Ready' ? 'text-amber-700' : 'text-rose-700'}`}>
-                        {readiness.label} ({readiness.assessedCount}/{PHASE6_READINESS_ITEMS.length} assessed)
-                      </p>
-                    </div>
-                    <p className="text-[11px] text-slate-600 max-w-md">
-                      Critical requirements marked Pending or Blocked will block pilot authorization in Scene 08.
-                    </p>
-                  </div>
-
-                  <div className="space-y-2">
-                    {PHASE6_READINESS_ITEMS.map((item) => {
-                      const st = p6.readinessStates[item.id];
-                      return (
-                        <div key={item.id} className="p-2.5 rounded-xl border border-slate-200 bg-white grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                          <div className="sm:col-span-5 font-semibold text-slate-800">
-                            {item.label}{' '}
-                            {item.critical && (
-                              <span className="ml-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
-                                Critical
-                              </span>
-                            )}
-                          </div>
-                          <div className="sm:col-span-3">
-                            <select
-                              value={st?.status ?? ''}
-                              onChange={(e) => p6.setReadinessItem(item.id, e.target.value as ReadinessStatus)}
-                              className="w-full rounded border border-slate-200 p-1"
-                            >
-                              <option value="">Select status...</option>
-                              <option value="Verified">Verified</option>
-                              <option value="Pending">Pending</option>
-                              <option value="Blocked">Blocked</option>
-                              <option value="Not Applicable">Not Applicable (Justify)</option>
-                            </select>
-                          </div>
-                          <div className="sm:col-span-4">
-                            <input
-                              value={st?.note ?? ''}
-                              onChange={(e) => p6.setReadinessItem(item.id, st?.status ?? '', e.target.value)}
-                              placeholder="Evidence / justification..."
-                              className="w-full rounded border border-slate-200 px-2 py-1"
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="space-y-2.5">{s3Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
-
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      disabled={readiness.assessedCount < PHASE6_READINESS_ITEMS.length || !allMcqsDone(s3Mcqs)}
-                      onClick={() => {
-                        p6.unlockScene(4);
-                        p6.openDrawer('change_mgmt');
-                      }}
-                      className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        readiness.assessedCount >= PHASE6_READINESS_ITEMS.length && allMcqsDone(s3Mcqs)
-                          ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
-                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                      }`}
-                    >
-                      Change Management (Scene 04)
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* SCENE 04: ORGANIZATIONAL CHANGE MANAGEMENT */}
-              {p6.activeDrawer === 'change_mgmt' && (
-                <div className="space-y-4">
-                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4">
-                    <p className="font-bold text-[#064E3B] text-sm">Meera Iyer (Operations Floor):</p>
-                    <p className="italic mt-1">
-                      “Some complaint analysts believe this technology will replace their jobs. Others are concerned that they will be held responsible for mistakes made by AI. How do you plan to introduce this change?”
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {PHASE6_PERSONAS.map((per) => (
-                      <div key={per.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                        <p className="font-bold text-[#064E3B] flex items-center gap-1.5">
-                          <Users className="w-3.5 h-3.5" /> {per.name}
-                        </p>
-                        <p className="text-[11px] text-slate-500">{per.role}</p>
-                        <p><strong>Concern:</strong> {per.concern}</p>
-                        <p className="text-[#064E3B]"><strong>PM Action:</strong> {per.neededAction}</p>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
-                    <p className="font-bold text-[#064E3B]">Change Management Plan (7 required sections)</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {(
-                        [
-                          ['stakeholderConcerns', 'Stakeholder Concerns'],
-                          ['communicationStrategy', 'Communication Strategy'],
-                          ['trainingRequirements', 'Training Requirements'],
-                          ['revisedResponsibilities', 'Revised Responsibilities'],
-                          ['adoptionSupport', 'Adoption Support'],
-                          ['feedbackMechanisms', 'Feedback Mechanisms'],
-                          ['escalationProcedures', 'Escalation Procedures'],
-                        ] as const
-                      ).map(([k, label]) => (
-                        <div key={k}>
-                          <label className="font-semibold text-[11px]">{label}</label>
-                          <input
-                            value={p6.changePlan[k]}
-                            onChange={(e) => p6.updateChangePlan({ [k]: e.target.value })}
-                            placeholder={`Define ${label.toLowerCase()}...`}
-                            className="w-full mt-0.5 rounded border border-slate-200 bg-white px-2 py-1"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5">{s4Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
-
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      disabled={
-                        Object.values(p6.changePlan).some((v) => v.trim().length < 8) ||
-                        !allMcqsDone(s4Mcqs)
-                      }
-                      onClick={() => {
-                        p6.unlockScene(5);
-                        p6.openDrawer('training_sop');
-                      }}
-                      className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        Object.values(p6.changePlan).every((v) => v.trim().length >= 8) &&
-                        allMcqsDone(s4Mcqs)
-                          ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
-                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                      }`}
-                    >
-                      Training &amp; SOP Transformation (Scene 05)
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* SCENE 05: TRAINING & SOP TRANSFORMATION */}
-              {p6.activeDrawer === 'training_sop' && (
-                <div className="space-y-4">
-                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                    <table className="w-full text-left border-collapse">
-                      <thead className="bg-slate-50 text-[#064E3B]">
-                        <tr>
-                          <th className="p-2.5 border-b border-slate-200">Dimension</th>
-                          <th className="p-2.5 border-b border-slate-200">Traditional Analyst (As-Is)</th>
-                          <th className="p-2.5 border-b border-slate-200">AI-Native Analyst (To-Be)</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {PHASE6_ASIS_VS_TOBE_ROLES.map((r) => (
-                          <tr key={r.dimension} className="border-b border-slate-100">
-                            <td className="p-2.5 font-bold">{r.dimension}</td>
-                            <td className="p-2.5 text-slate-600">{r.asis}</td>
-                            <td className="p-2.5 text-[#064E3B] font-medium">{r.tobe}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
-                    <p className="font-bold text-[#064E3B]">Operational Training Plan (6 required fields)</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {(
-                        [
-                          ['learningObjectives', 'Learning Objectives'],
-                          ['participants', 'Participants'],
-                          ['trainingActivities', 'Training Activities'],
-                          ['sopDocumentation', 'SOP Documentation'],
-                          ['competencyAssessment', 'Competency Assessment'],
-                          ['supportChannels', 'Support Channels'],
-                        ] as const
-                      ).map(([k, label]) => (
-                        <div key={k}>
-                          <label className="font-semibold text-[11px]">{label}</label>
-                          <input
-                            value={p6.trainingPlan[k]}
-                            onChange={(e) => p6.updateTrainingPlan({ [k]: e.target.value })}
-                            placeholder={`Specify ${label.toLowerCase()}...`}
-                            className="w-full mt-0.5 rounded border border-slate-200 bg-white px-2 py-1"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
-                    <p className="font-bold text-[#064E3B]">Scenario-Based Employee Training Assessment</p>
-                    <p>{PHASE6_TRAINING_SCENARIO.prompt}</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      {(['A', 'B', 'C', 'D'] as Phase6McqOptionKey[]).map((key) => (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => p6.setTrainingScenarioChoice(key)}
-                          className={`text-left p-2 rounded-lg border cursor-pointer ${
-                            p6.trainingScenarioChoice === key
-                              ? key === PHASE6_TRAINING_SCENARIO.correct
-                                ? 'bg-emerald-50 border-[#064E3B] text-[#064E3B] font-bold'
-                                : 'bg-amber-50 border-amber-400 text-amber-900 font-bold'
-                              : 'bg-white border-slate-200'
-                          }`}
-                        >
-                          <strong>{key}.</strong> {PHASE6_TRAINING_SCENARIO.options[key]}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5">{s5Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
-
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      disabled={
-                        Object.values(p6.trainingPlan).some((v) => v.trim().length < 8) ||
-                        !allMcqsDone(s5Mcqs)
-                      }
-                      onClick={() => {
-                        p6.unlockScene(6);
-                        p6.openDrawer('pilot_planner');
-                      }}
-                      className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        Object.values(p6.trainingPlan).every((v) => v.trim().length >= 8) &&
-                        allMcqsDone(s5Mcqs)
-                          ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
-                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                      }`}
-                    >
-                      Pilot Rollout Planner (Scene 06)
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* SCENE 06: PILOT ROLLOUT PLAN */}
-              {p6.activeDrawer === 'pilot_planner' && (
-                <div className="space-y-4">
-                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
-                    <p className="font-bold text-amber-950">
-                      Illustrative Classroom Assumptions (Recommended: 10 analysts · 500 routine complaints · 2 weeks)
-                    </p>
-                    <p className="text-[11px] text-amber-900 mt-0.5">
-                      These are fictional classroom assumptions, not previous contractual facts. Simulated pilot progress unlocks only after Scene 03 Readiness is &ldquo;Ready for Controlled Pilot&rdquo;.
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <div>
-                      <label className="font-semibold">Authorized Analysts (2–20)</label>
-                      <input
-                        type="number"
-                        min={2}
-                        max={20}
-                        value={p6.pilotConfig.analystCount}
-                        onChange={(e) => p6.updatePilotConfig({ analystCount: Math.max(2, Math.min(20, Number(e.target.value) || 10)) })}
-                        className="w-full mt-1 rounded border border-slate-200 px-2 py-1"
-                      />
-                    </div>
-                    <div>
-                      <label className="font-semibold">Eligible Routine Complaints (100–1000)</label>
-                      <input
-                        type="number"
-                        min={100}
-                        max={1000}
-                        value={p6.pilotConfig.complaintVolume}
-                        onChange={(e) => p6.updatePilotConfig({ complaintVolume: Math.max(100, Math.min(1000, Number(e.target.value) || 500)) })}
-                        className="w-full mt-1 rounded border border-slate-200 px-2 py-1"
-                      />
-                    </div>
-                    <div>
-                      <label className="font-semibold">Observation Period (1–4 weeks)</label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={4}
-                        value={p6.pilotConfig.durationWeeks}
-                        onChange={(e) => p6.updatePilotConfig({ durationWeeks: Math.max(1, Math.min(4, Number(e.target.value) || 2)) })}
-                        className="w-full mt-1 rounded border border-slate-200 px-2 py-1"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {(
-                      [
-                        ['rationale', 'Parameter Choice Rationale'],
-                        ['baselineComparison', 'Baseline Comparison Method'],
-                        ['complaintEligibility', 'Complaint Eligibility Scope'],
-                        ['humanApprovalReq', 'Human Approval Requirements'],
-                        ['monitoringFrequency', 'Monitoring Frequency'],
-                        ['reportingResp', 'Reporting Responsibilities'],
-                        ['dailyReview', 'Daily Review Cadence'],
-                        ['escalationThresholds', 'Escalation Thresholds'],
-                        ['stopConditions', 'Stop Conditions'],
-                      ] as const
-                    ).map(([k, label]) => (
-                      <div key={k}>
-                        <label className="font-semibold text-[11px]">{label}</label>
-                        <input
-                          value={p6.pilotConfig[k]}
-                          onChange={(e) => p6.updatePilotConfig({ [k]: e.target.value })}
-                          placeholder={`Specify ${label.toLowerCase()}...`}
-                          className="w-full mt-0.5 rounded border border-slate-200 px-2 py-1"
-                        />
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="font-bold text-[#064E3B]">
-                        Readiness Gate: {readiness.label}
-                      </p>
-                      {p6.simulatedPilotRun && (
-                        <p className="text-[11px] text-[#064E3B] font-semibold mt-0.5">
-                          [SIMULATED PILOT LAUNCHED] {p6.pilotConfig.analystCount} analysts · {p6.pilotConfig.complaintVolume} eligible routine complaints · {p6.pilotConfig.durationWeeks}-week observation active.
-                        </p>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      disabled={readiness.label !== 'Ready for Controlled Pilot'}
-                      onClick={p6.runSimulatedPilot}
-                      className={`px-4 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        readiness.label === 'Ready for Controlled Pilot'
-                          ? 'bg-[#064E3B] text-white cursor-pointer'
-                          : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                      }`}
-                    >
-                      <Play className="w-3.5 h-3.5" />
-                      {p6.simulatedPilotRun ? 'Simulated Pilot Active' : 'Run Simulated Pilot'}
-                    </button>
-                  </div>
-
-                  <div className="space-y-2.5">{s6Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
-
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      disabled={!p6.simulatedPilotRun || !allMcqsDone(s6Mcqs)}
-                      onClick={() => {
-                        p6.unlockScene(7);
-                        p6.openDrawer('incident_response');
-                      }}
-                      className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        p6.simulatedPilotRun && allMcqsDone(s6Mcqs)
-                          ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
-                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                      }`}
-                    >
-                      Incident Response &amp; Rollback (Scene 07)
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* SCENE 07: INCIDENT RESPONSE & ROLLBACK */}
-              {p6.activeDrawer === 'incident_response' && (
-                <div className="space-y-4">
-                  <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 space-y-1">
-                    <p className="font-bold text-rose-900 flex items-center gap-1.5">
-                      <AlertTriangle className="w-4 h-4" /> Simulated Pilot Incident — Outdated Policy Retrieval
-                    </p>
-                    <p>
-                      During the pilot, the AI system retrieved an outdated policy and generated an incorrect recommendation. Human review detected the error before any financial action occurred.
-                    </p>
-                  </div>
-
-                  <div className="space-y-2.5">{s7Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
-
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
-                    <p className="font-bold text-[#064E3B]">Incident Report (All 9 fields + Operational Action required)</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {(
-                        [
-                          ['description', 'Incident Description'],
-                          ['detectionMethod', 'Detection Method'],
-                          ['businessImpact', 'Potential Business Impact'],
-                          ['immediateContainment', 'Immediate Containment'],
-                          ['investigationOwner', 'Investigation Owner'],
-                          ['correctiveAction', 'Corrective Action'],
-                          ['retestRequirements', 'Retest Requirements'],
-                          ['preventionMeasures', 'Prevention Measures'],
-                        ] as const
-                      ).map(([k, label]) => (
-                        <div key={k}>
-                          <label className="font-semibold text-[11px]">{label}</label>
-                          <input
-                            value={p6.incidentReport[k]}
-                            onChange={(e) => p6.updateIncidentReport({ [k]: e.target.value })}
-                            placeholder={`Enter ${label.toLowerCase()}...`}
-                            className="w-full mt-0.5 rounded border border-slate-200 bg-white px-2 py-1"
-                          />
-                        </div>
-                      ))}
-                      <div>
-                        <label className="font-semibold text-[11px]">Severity</label>
-                        <select
-                          value={p6.incidentReport.severity}
-                          onChange={(e) => p6.updateIncidentReport({ severity: e.target.value as typeof p6.incidentReport.severity })}
-                          className="w-full mt-0.5 rounded border border-slate-200 bg-white p-1"
-                        >
-                          <option value="">Select severity...</option>
-                          <option value="Critical">Critical</option>
-                          <option value="High">High</option>
-                          <option value="Medium">Medium</option>
-                          <option value="Low">Low</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="font-semibold text-[11px]">Operational Decision</label>
-                        <select
-                          value={p6.incidentReport.operationalAction}
-                          onChange={(e) => p6.updateIncidentReport({ operationalAction: e.target.value as typeof p6.incidentReport.operationalAction })}
-                          className="w-full mt-0.5 rounded border border-slate-200 bg-white p-1"
-                        >
-                          <option value="">Choose pause/rollback posture...</option>
-                          <option value="Pause affected path">Pause affected path &amp; retest</option>
-                          <option value="Full rollback to manual SOP">Full rollback to manual SOP</option>
-                          <option value="Continue unaffected paths only">Continue unaffected paths only</option>
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      disabled={totals.q27Points < 5 || !allMcqsDone(s7Mcqs)}
-                      onClick={() => {
-                        p6.unlockScene(8);
-                        p6.openDrawer('pilot_scorecard');
-                      }}
-                      className={`px-5 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        totals.q27Points >= 5 && allMcqsDone(s7Mcqs)
-                          ? 'bg-[#FFD43B] text-slate-900 cursor-pointer'
-                          : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                      }`}
-                    >
-                      Pilot Authorization &amp; Scorecard (Scene 08)
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* SCENE 08: PILOT AUTHORIZATION & SCORECARD */}
-              {p6.activeDrawer === 'pilot_scorecard' && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">Deploy (Q1–Q5)</span>
-                      <p className="font-bold text-sm">{totals.deployJudgmentPoints}/20</p>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">Strategy (Q6–Q10)</span>
-                      <p className="font-bold text-sm">{totals.deployStrategyMcqPoints}/10</p>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">Ready (Q11–Q15)</span>
-                      <p className="font-bold text-sm">{totals.readinessMcqPoints}/10</p>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">Change (Q16–Q20)</span>
-                      <p className="font-bold text-sm">{totals.changeTrainingMcqPoints}/10</p>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">Incident (Q21–Q24)</span>
-                      <p className="font-bold text-sm">{totals.incidentMcqPoints}/12</p>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500">Practicals Q25–27*</span>
-                      <p className="font-bold text-sm">{totals.q25Points + totals.q26Points + totals.q27Points}/38</p>
-                    </div>
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    *Practicals (Q25 Planner: {totals.q25Points}/20 · Q26 Change/Train: {totals.q26Points}/10 · Q27 Incident: {totals.q27Points}/8) are provisional pending instructor review.
-                  </p>
-
-                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                    <p className="font-bold text-[#064E3B] flex items-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4" /> Stakeholder Authorization Status: {p6.phase6Outcome}
-                    </p>
-                    <p>Readiness Gate: <strong>{readiness.label}</strong> · Simulated Pilot: <strong>{p6.simulatedPilotRun ? 'Active' : 'Not Run'}</strong></p>
-                    {p6.instructorFeedback && (
-                      <p className="text-[#064E3B]"><strong>Instructor Feedback:</strong> {p6.instructorFeedback}</p>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => downloadNorthstarPhase6Pdf(learnerName, p6)}
-                      className="px-4 py-2 rounded-xl border border-slate-200 hover:border-[#0F766E] font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Download className="w-4 h-4 text-[#0F766E]" />
-                      Download Deployment &amp; Change Plan PDF
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => p6.submitPilotScorecard()}
-                      className="px-5 py-2 rounded-xl bg-[#064E3B] text-white font-bold cursor-pointer"
-                    >
-                      Submit for Pilot Authorization
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* PHASE 6 COMPLETE */}
-              {p6.activeDrawer === 'phase6_complete' && (
-                <div className="space-y-4">
-                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-1">
-                    <p className="font-extrabold text-[#064E3B] text-sm flex items-center gap-1.5">
-                      <CheckCircle2 className="w-4 h-4" /> Phase 6 Approved for Controlled Pilot ({totals.total}/100)
-                    </p>
-                    <p>
-                      Operational readiness, change management, SOP training, and incident containment are approved. In Phase 7, you will evaluate pilot KPIs, AI observability, 30-case evaluation datasets, and unit economics.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => downloadNorthstarPhase6Pdf(learnerName, p6)}
-                      className="px-4 py-2 rounded-xl border border-slate-200 font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Download className="w-4 h-4 text-[#0F766E]" />
-                      Download Deployment &amp; Change Plan PDF
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!canEnterPhase7}
-                      title={phase7BlockReason}
-                      onClick={() => {
-                        if (!canEnterPhase7) return;
-                        const res = useNorthstarPhase7Store.getState().enterPhase7(false);
-                        if (res.entered) p6.closeDrawer();
-                      }}
-                      className={`px-4 py-2 rounded-xl font-bold flex items-center gap-1.5 ${
-                        canEnterPhase7
-                          ? 'bg-[#064E3B] text-[#FFD43B] cursor-pointer'
-                          : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                      }`}
-                    >
-                      Enter Phase 7 — Monitoring
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* NOTES DRAWER */}
-              {p6.activeDrawer === 'p6_notes_drawer' && (
-                <div className="space-y-3">
-                  <div className="flex gap-2">
-                    <input
-                      value={newNote}
-                      onChange={(e) => setNewNote(e.target.value)}
-                      placeholder="Add Phase 6 deployment/change note..."
-                      className="flex-1 rounded-lg border border-slate-200 px-3 py-1.5"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!newNote.trim()) return;
-                        p6.addNote(`Scene ${p6.scene}`, newNote.trim());
-                        setNewNote('');
-                      }}
-                      className="px-4 py-1.5 rounded-lg bg-[#064E3B] text-white font-bold cursor-pointer"
-                    >
-                      Save Note
-                    </button>
-                  </div>
-                  {p6.notes.map((n) => (
-                    <div key={n.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex justify-between gap-2">
-                      <span><strong>[{n.source}]</strong> {n.text}</span>
-                      <button type="button" onClick={() => p6.removeNote(n.id)} className="text-rose-600 cursor-pointer">Delete</button>
-                    </div>
                   ))}
                 </div>
-              )}
+              </div>
+            </aside>
+
+            <div className="flex min-w-0 flex-1 flex-col">
+              <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[#E3EAE6] bg-white px-4 py-3 sm:px-6 sm:py-4">
+                <div className="min-w-0">
+                  <p className={eyebrow}>
+                    {meta.mission ? `Mission ${meta.mission} of 8 · ` : ''}Northstar Bank × Sahyadri Tech
+                    <span className="hidden lg:inline"> · Phase 6: Deployment &amp; Change Management</span>
+                  </p>
+                  <h2 className="text-base font-extrabold tracking-tight text-[#0B1F19] sm:text-xl">{drawerTitles[p6.activeDrawer]}</h2>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {p6.scene < 8 && <DrawerClock />}
+                  <button
+                    type="button"
+                    onClick={p6.closeDrawer}
+                    aria-label="Close"
+                    className="cursor-pointer rounded-xl bg-[#F1F5F3] p-2.5 text-[#0B1F19] hover:bg-[#E3EAE6]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </header>
+
+              <div className="flex-1 space-y-5 overflow-y-auto overflow-x-hidden p-4 text-[13px] text-[#23352d] sm:p-6">
+                {/* SCENE 01: DEPLOYMENT KICKOFF */}
+                {p6.activeDrawer === 'deploy_kickoff' && (
+                  <div className="space-y-4">
+                    <div className="flex items-start gap-3 rounded-2xl border-l-4 border-[#FFD43B] bg-white p-4 shadow-sm">
+                      <Portrait who="ravi" size={44} />
+                      <div>
+                        <p className={eyebrow}>Ravi Menon (Delivery Head):</p>
+                        <p className="mt-1 text-sm font-semibold leading-relaxed text-[#0B1F19]">
+                          “Your workflow has completed development and testing. But building a solution and successfully introducing it into a real organization are different challenges. We now need to prepare our teams and introduce this solution without disrupting Northstar&apos;s operations.”
+                        </p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className={`${card} space-y-1.5 p-4`}>
+                        <p className={eyebrow}>Retrieved Approved Artifacts</p>
+                        <p><strong>Charter Objective:</strong> {p2.charter.objectives || 'Reduce safe complaint TAT <=4h & cost <=$5/complaint'}</p>
+                        <p><strong>Pilot Scope:</strong> {p4.executionPlan.pilotScope || p2.charter.inScope || 'Routine duplicate-transaction complaints'}</p>
+                        <p><strong>Acceptance Criteria:</strong> {p4.executionPlan.acceptanceCriteriaSummary || '100% fraud HITL, JSON schema, audit trail'}</p>
+                      </div>
+                      <div className={`${card} space-y-1.5 p-4`}>
+                        <p className={eyebrow}>Phase 5 UAT &amp; Defect Status</p>
+                        <p><strong>Workflow Validation:</strong> {p5.n8nValidation?.validStaticArchitecture ? 'Static Architecture Valid (10/10)' : 'Pending'}</p>
+                        <p><strong>UAT Outcome:</strong> {p5.uatOutcome}</p>
+                        <p><strong>Unresolved Non-Critical Defects:</strong> {p5.defects.filter((d) => d.status !== 'Resolved' && d.status !== 'Closed').length}</p>
+                      </div>
+                    </div>
+                    <div className="space-y-3">{s1Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={!allMcqsDone(s1Mcqs)}
+                        onClick={() => {
+                          p6.unlockScene(2);
+                          p6.openDrawer('deploy_strategy');
+                        }}
+                        className={primaryBtn(allMcqsDone(s1Mcqs))}
+                      >
+                        Proceed to Deployment Strategy (Scene 02)
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* SCENE 02: DEPLOYMENT STRATEGY */}
+                {p6.activeDrawer === 'deploy_strategy' && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {PHASE6_ENVIRONMENTS.map((e) => (
+                        <div key={e.term} className={`${card} p-3`}>
+                          <p className="font-bold text-[#0B1F19]">{e.term}</p>
+                          <p className="mt-0.5 text-xs text-[#5b6b64]">{e.detail}</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="space-y-2">
+                      <p className={sectionTitle}>Select Deployment Approach</p>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {PHASE6_DEPLOYMENT_OPTIONS.map((opt) => {
+                          const on = p6.selectedDeployOption === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              aria-pressed={on}
+                              onClick={() => p6.setDeployOption(opt.id, p6.deployJustification)}
+                              className={`cursor-pointer rounded-2xl border-2 p-3.5 text-left transition-all ${
+                                on ? 'border-[#0B1F19] bg-[#0B1F19] text-white shadow-lg' : 'border-[#E3EAE6] bg-white hover:border-[#0F766E]'
+                              }`}
+                            >
+                              <p className={`font-bold ${on ? 'text-[#FFD43B]' : 'text-[#0B1F19]'}`}>{opt.label}</p>
+                              <p className="mt-0.5 text-xs">{opt.summary}</p>
+                              <p className={`mt-1 text-[11px] ${on ? 'text-white/60' : 'text-[#8a9a92]'}`}>Risk: {opt.risk}</p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <textarea
+                        rows={2}
+                        placeholder="Justify your chosen deployment strategy (min 15 chars)..."
+                        value={p6.deployJustification}
+                        onChange={(e) => p6.setDeployOption(p6.selectedDeployOption, e.target.value)}
+                        className={field}
+                      />
+                    </div>
+
+                    <div className={`${card} space-y-3 p-4`}>
+                      <p className={sectionTitle}>Deployment Strategy Builder (All 9 measurable entries required)</p>
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                        {(
+                          [
+                            ['pilotScope', 'Pilot Scope'],
+                            ['eligibleCategories', 'Eligible Complaint Categories'],
+                            ['participatingAnalysts', 'Participating Analysts'],
+                            ['pilotDuration', 'Pilot Duration'],
+                            ['comparisonMethod', 'Comparison Methodology'],
+                            ['expansionCriteria', 'Expansion Criteria'],
+                            ['stopConditions', 'Stop Conditions'],
+                            ['rollbackTriggers', 'Rollback Triggers'],
+                            ['responsibleStakeholders', 'Responsible Stakeholders'],
+                          ] as const
+                        ).map(([k, label]) => (
+                          <div key={k}>
+                            <label className={fieldLabel}>{label}</label>
+                            <input
+                              value={p6.deployStrategy[k]}
+                              onChange={(e) => p6.updateDeployStrategy({ [k]: e.target.value })}
+                              placeholder={`Define ${label.toLowerCase()}...`}
+                              className={`${field} mt-1`}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">{s2Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={totals.q25Points < 6 || !allMcqsDone(s2Mcqs)}
+                        onClick={() => {
+                          p6.unlockScene(3);
+                          p6.openDrawer('readiness_review');
+                        }}
+                        className={primaryBtn(totals.q25Points >= 6 && allMcqsDone(s2Mcqs))}
+                      >
+                        Operational Readiness Review (Scene 03)
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* SCENE 03: OPERATIONAL READINESS REVIEW */}
+                {p6.activeDrawer === 'readiness_review' && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#0B1F19] p-4 text-white">
+                      <div>
+                        <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-white/55">Overall Readiness State:</span>
+                        <p className={`text-base font-extrabold ${readiness.label === 'Ready for Controlled Pilot' ? 'text-[#4ADE80]' : readiness.label === 'Conditionally Ready' ? 'text-[#FFD43B]' : 'text-[#FF9B87]'}`}>
+                          {readiness.label} ({readiness.assessedCount}/{PHASE6_READINESS_ITEMS.length} assessed)
+                        </p>
+                      </div>
+                      <p className="max-w-md text-xs text-white/70">
+                        Critical requirements marked Pending or Blocked will block pilot authorization in Scene 08.
+                      </p>
+                    </div>
+
+                    <div className="space-y-2">
+                      {PHASE6_READINESS_ITEMS.map((item) => {
+                        const st = p6.readinessStates[item.id];
+                        return (
+                          <div key={item.id} className={`${card} grid grid-cols-1 items-center gap-2 p-3 sm:grid-cols-12`}>
+                            <div className="font-semibold text-[#0B1F19] sm:col-span-5">
+                              {item.label}{' '}
+                              {item.critical && (
+                                <span className="ml-1 rounded-full bg-[#FFE4DE] px-2 py-0.5 text-[10px] font-bold text-[#b42318]">
+                                  Critical
+                                </span>
+                              )}
+                            </div>
+                            <div className="sm:col-span-3">
+                              <select
+                                value={st?.status ?? ''}
+                                onChange={(e) => p6.setReadinessItem(item.id, e.target.value as ReadinessStatus)}
+                                className={field}
+                              >
+                                <option value="">Select status...</option>
+                                <option value="Verified">Verified</option>
+                                <option value="Pending">Pending</option>
+                                <option value="Blocked">Blocked</option>
+                                <option value="Not Applicable">Not Applicable (Justify)</option>
+                              </select>
+                            </div>
+                            <div className="sm:col-span-4">
+                              <input
+                                value={st?.note ?? ''}
+                                onChange={(e) => p6.setReadinessItem(item.id, st?.status ?? '', e.target.value)}
+                                placeholder="Evidence / justification..."
+                                className={field}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="space-y-3">{s3Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={readiness.assessedCount < PHASE6_READINESS_ITEMS.length || !allMcqsDone(s3Mcqs)}
+                        onClick={() => {
+                          p6.unlockScene(4);
+                          p6.openDrawer('change_mgmt');
+                        }}
+                        className={primaryBtn(readiness.assessedCount >= PHASE6_READINESS_ITEMS.length && allMcqsDone(s3Mcqs))}
+                      >
+                        Change Management (Scene 04)
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* SCENE 04: ORGANIZATIONAL CHANGE MANAGEMENT */}
+                {p6.activeDrawer === 'change_mgmt' && (
+                  <div className="space-y-4">
+                    <div className="flex items-start gap-3 rounded-2xl border-l-4 border-[#FFD43B] bg-white p-4 shadow-sm">
+                      <Portrait who="meera" size={44} />
+                      <div>
+                        <p className={eyebrow}>Meera Iyer (Operations Floor):</p>
+                        <p className="mt-1 text-sm font-semibold leading-relaxed text-[#0B1F19]">
+                          “Some complaint analysts believe this technology will replace their jobs. Others are concerned that they will be held responsible for mistakes made by AI. How do you plan to introduce this change?”
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      {PHASE6_PERSONAS.map((per) => (
+                        <div key={per.id} className={`${card} space-y-1.5 p-4`}>
+                          <div className="flex items-center gap-3">
+                            {per.id === 'team_lead' ? (
+                              <Portrait who="meera" size={40} />
+                            ) : (
+                              <Initials name={per.name.split(' · ')[0]} size={40} />
+                            )}
+                            <div>
+                              <p className="font-bold text-[#0B1F19]">{per.name}</p>
+                              <p className="text-[11px] text-[#8a9a92]">{per.role}</p>
+                            </div>
+                          </div>
+                          <p><strong>Concern:</strong> {per.concern}</p>
+                          <p className="text-[#0B3B2E]"><strong>PM Action:</strong> {per.neededAction}</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className={`${card} space-y-3 p-4`}>
+                      <p className={sectionTitle}>Change Management Plan (7 required sections)</p>
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        {(
+                          [
+                            ['stakeholderConcerns', 'Stakeholder Concerns'],
+                            ['communicationStrategy', 'Communication Strategy'],
+                            ['trainingRequirements', 'Training Requirements'],
+                            ['revisedResponsibilities', 'Revised Responsibilities'],
+                            ['adoptionSupport', 'Adoption Support'],
+                            ['feedbackMechanisms', 'Feedback Mechanisms'],
+                            ['escalationProcedures', 'Escalation Procedures'],
+                          ] as const
+                        ).map(([k, label]) => (
+                          <div key={k}>
+                            <label className={fieldLabel}>{label}</label>
+                            <input
+                              value={p6.changePlan[k]}
+                              onChange={(e) => p6.updateChangePlan({ [k]: e.target.value })}
+                              placeholder={`Define ${label.toLowerCase()}...`}
+                              className={`${field} mt-1`}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">{s4Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={
+                          Object.values(p6.changePlan).some((v) => v.trim().length < 8) ||
+                          !allMcqsDone(s4Mcqs)
+                        }
+                        onClick={() => {
+                          p6.unlockScene(5);
+                          p6.openDrawer('training_sop');
+                        }}
+                        className={primaryBtn(
+                          Object.values(p6.changePlan).every((v) => v.trim().length >= 8) && allMcqsDone(s4Mcqs)
+                        )}
+                      >
+                        Training &amp; SOP Transformation (Scene 05)
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* SCENE 05: TRAINING & SOP TRANSFORMATION */}
+                {p6.activeDrawer === 'training_sop' && (
+                  <div className="space-y-4">
+                    <div className={`${card} overflow-x-auto`}>
+                      <table className="w-full border-collapse text-left text-xs">
+                        <thead className="bg-[#0B1F19] text-white">
+                          <tr>
+                            <th className="p-3">Dimension</th>
+                            <th className="p-3">Traditional Analyst (As-Is)</th>
+                            <th className="p-3 text-[#FFD43B]">AI-Native Analyst (To-Be)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {PHASE6_ASIS_VS_TOBE_ROLES.map((r) => (
+                            <tr key={r.dimension} className="border-b border-[#E3EAE6]">
+                              <td className="p-3 font-bold text-[#0B1F19]">{r.dimension}</td>
+                              <td className="p-3 text-[#5b6b64]">{r.asis}</td>
+                              <td className="p-3 font-medium text-[#0B3B2E]">{r.tobe}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className={`${card} space-y-3 p-4`}>
+                      <p className={sectionTitle}>Operational Training Plan (6 required fields)</p>
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        {(
+                          [
+                            ['learningObjectives', 'Learning Objectives'],
+                            ['participants', 'Participants'],
+                            ['trainingActivities', 'Training Activities'],
+                            ['sopDocumentation', 'SOP Documentation'],
+                            ['competencyAssessment', 'Competency Assessment'],
+                            ['supportChannels', 'Support Channels'],
+                          ] as const
+                        ).map(([k, label]) => (
+                          <div key={k}>
+                            <label className={fieldLabel}>{label}</label>
+                            <input
+                              value={p6.trainingPlan[k]}
+                              onChange={(e) => p6.updateTrainingPlan({ [k]: e.target.value })}
+                              placeholder={`Specify ${label.toLowerCase()}...`}
+                              className={`${field} mt-1`}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className={`${card} space-y-3 p-4`}>
+                      <div className="flex items-center gap-3">
+                        <Portrait who="meera" size={36} />
+                        <p className={eyebrow}>Scenario-Based Employee Training Assessment</p>
+                      </div>
+                      <p className="text-[15px] font-bold leading-snug text-[#0B1F19]">{PHASE6_TRAINING_SCENARIO.prompt}</p>
+                      <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+                        {(['A', 'B', 'C', 'D'] as Phase6McqOptionKey[]).map((key) => (
+                          <OptionButton
+                            key={key}
+                            letter={key}
+                            text={PHASE6_TRAINING_SCENARIO.options[key]}
+                            state={
+                              p6.trainingScenarioChoice === key
+                                ? key === PHASE6_TRAINING_SCENARIO.correct
+                                  ? 'right'
+                                  : 'wrong'
+                                : 'idle'
+                            }
+                            onClick={() => p6.setTrainingScenarioChoice(key)}
+                          />
+                        ))}
+                      </div>
+                      {p6.trainingScenarioChoice && (
+                        <Reaction
+                          who="meera"
+                          ok={p6.trainingScenarioChoice === PHASE6_TRAINING_SCENARIO.correct}
+                          text={
+                            p6.trainingScenarioChoice === PHASE6_TRAINING_SCENARIO.correct
+                              ? 'Yes. That is what I want every analyst to do.'
+                              : 'I would not sign off an analyst who did that.'
+                          }
+                        />
+                      )}
+                    </div>
+
+                    <div className="space-y-3">{s5Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={
+                          Object.values(p6.trainingPlan).some((v) => v.trim().length < 8) ||
+                          !allMcqsDone(s5Mcqs)
+                        }
+                        onClick={() => {
+                          p6.unlockScene(6);
+                          p6.openDrawer('pilot_planner');
+                        }}
+                        className={primaryBtn(
+                          Object.values(p6.trainingPlan).every((v) => v.trim().length >= 8) && allMcqsDone(s5Mcqs)
+                        )}
+                      >
+                        Pilot Rollout Planner (Scene 06)
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* SCENE 06: PILOT ROLLOUT PLAN */}
+                {p6.activeDrawer === 'pilot_planner' && (
+                  <div className="space-y-4">
+                    <div className="rounded-2xl border-l-4 border-[#FFD43B] bg-[#FFFBEA] p-3.5">
+                      <p className="font-bold text-[#0B1F19]">
+                        Illustrative Classroom Assumptions (Recommended: 10 analysts · 500 routine complaints · 2 weeks)
+                      </p>
+                      <p className="mt-0.5 text-xs text-[#7c4a03]">
+                        These are fictional classroom assumptions, not previous contractual facts. Simulated pilot progress unlocks only after Scene 03 Readiness is &ldquo;Ready for Controlled Pilot&rdquo;.
+                      </p>
+                    </div>
+
+                    <div className={`${card} space-y-3 p-4`}>
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                        <div>
+                          <label className={fieldLabel}>Authorized Analysts (2–20)</label>
+                          <input
+                            type="number"
+                            min={2}
+                            max={20}
+                            value={p6.pilotConfig.analystCount}
+                            onChange={(e) => p6.updatePilotConfig({ analystCount: Math.max(2, Math.min(20, Number(e.target.value) || 10)) })}
+                            className={`${field} mt-1`}
+                          />
+                        </div>
+                        <div>
+                          <label className={fieldLabel}>Eligible Routine Complaints (100–1000)</label>
+                          <input
+                            type="number"
+                            min={100}
+                            max={1000}
+                            value={p6.pilotConfig.complaintVolume}
+                            onChange={(e) => p6.updatePilotConfig({ complaintVolume: Math.max(100, Math.min(1000, Number(e.target.value) || 500)) })}
+                            className={`${field} mt-1`}
+                          />
+                        </div>
+                        <div>
+                          <label className={fieldLabel}>Observation Period (1–4 weeks)</label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={4}
+                            value={p6.pilotConfig.durationWeeks}
+                            onChange={(e) => p6.updatePilotConfig({ durationWeeks: Math.max(1, Math.min(4, Number(e.target.value) || 2)) })}
+                            className={`${field} mt-1`}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        {(
+                          [
+                            ['rationale', 'Parameter Choice Rationale'],
+                            ['baselineComparison', 'Baseline Comparison Method'],
+                            ['complaintEligibility', 'Complaint Eligibility Scope'],
+                            ['humanApprovalReq', 'Human Approval Requirements'],
+                            ['monitoringFrequency', 'Monitoring Frequency'],
+                            ['reportingResp', 'Reporting Responsibilities'],
+                            ['dailyReview', 'Daily Review Cadence'],
+                            ['escalationThresholds', 'Escalation Thresholds'],
+                            ['stopConditions', 'Stop Conditions'],
+                          ] as const
+                        ).map(([k, label]) => (
+                          <div key={k}>
+                            <label className={fieldLabel}>{label}</label>
+                            <input
+                              value={p6.pilotConfig[k]}
+                              onChange={(e) => p6.updatePilotConfig({ [k]: e.target.value })}
+                              placeholder={`Specify ${label.toLowerCase()}...`}
+                              className={`${field} mt-1`}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#0B1F19] p-4 text-white">
+                      <div>
+                        <p className="font-bold">
+                          Readiness Gate: {readiness.label}
+                        </p>
+                        {p6.simulatedPilotRun && (
+                          <p className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold text-[#4ADE80]">
+                            <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[#4ADE80]" />
+                            [SIMULATED PILOT LAUNCHED] {p6.pilotConfig.analystCount} analysts · {p6.pilotConfig.complaintVolume} eligible routine complaints · {p6.pilotConfig.durationWeeks}-week observation active.
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={readiness.label !== 'Ready for Controlled Pilot'}
+                        onClick={p6.runSimulatedPilot}
+                        className={`flex items-center gap-2 rounded-xl px-4 py-2.5 font-bold ${
+                          readiness.label === 'Ready for Controlled Pilot'
+                            ? 'cursor-pointer bg-[#FFD43B] text-[#0B1F19]'
+                            : 'cursor-not-allowed bg-white/10 text-white/40'
+                        }`}
+                      >
+                        <Play className="h-4 w-4" />
+                        {p6.simulatedPilotRun ? 'Simulated Pilot Active' : 'Run Simulated Pilot'}
+                      </button>
+                    </div>
+
+                    <div className="space-y-3">{s6Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={!p6.simulatedPilotRun || !allMcqsDone(s6Mcqs)}
+                        onClick={() => {
+                          p6.unlockScene(7);
+                          p6.openDrawer('incident_response');
+                        }}
+                        className={primaryBtn(p6.simulatedPilotRun && allMcqsDone(s6Mcqs))}
+                      >
+                        Incident Response &amp; Rollback (Scene 07)
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* SCENE 07: INCIDENT RESPONSE & ROLLBACK */}
+                {p6.activeDrawer === 'incident_response' && (
+                  <div className="space-y-4">
+                    <div className="space-y-1.5 rounded-2xl bg-[#7a1c10] p-4 text-white">
+                      <p className="flex items-center gap-2 text-sm font-extrabold text-[#FFD43B]">
+                        <AlertTriangle className="h-4 w-4 animate-pulse" /> Simulated Pilot Incident — Outdated Policy Retrieval
+                      </p>
+                      <p className="text-sm">
+                        During the pilot, the AI system retrieved an outdated policy and generated an incorrect recommendation. Human review detected the error before any financial action occurred.
+                      </p>
+                    </div>
+
+                    <div className="space-y-3">{s7Mcqs.map((q) => <McqBlock key={q.id} q={q} />)}</div>
+
+                    <div className={`${card} space-y-3 p-4`}>
+                      <p className={sectionTitle}>Incident Report (All 9 fields + Operational Action required)</p>
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        {(
+                          [
+                            ['description', 'Incident Description'],
+                            ['detectionMethod', 'Detection Method'],
+                            ['businessImpact', 'Potential Business Impact'],
+                            ['immediateContainment', 'Immediate Containment'],
+                            ['investigationOwner', 'Investigation Owner'],
+                            ['correctiveAction', 'Corrective Action'],
+                            ['retestRequirements', 'Retest Requirements'],
+                            ['preventionMeasures', 'Prevention Measures'],
+                          ] as const
+                        ).map(([k, label]) => (
+                          <div key={k}>
+                            <label className={fieldLabel}>{label}</label>
+                            <input
+                              value={p6.incidentReport[k]}
+                              onChange={(e) => p6.updateIncidentReport({ [k]: e.target.value })}
+                              placeholder={`Enter ${label.toLowerCase()}...`}
+                              className={`${field} mt-1`}
+                            />
+                          </div>
+                        ))}
+                        <div>
+                          <label className={fieldLabel}>Severity</label>
+                          <select
+                            value={p6.incidentReport.severity}
+                            onChange={(e) => p6.updateIncidentReport({ severity: e.target.value as typeof p6.incidentReport.severity })}
+                            className={`${field} mt-1`}
+                          >
+                            <option value="">Select severity...</option>
+                            <option value="Critical">Critical</option>
+                            <option value="High">High</option>
+                            <option value="Medium">Medium</option>
+                            <option value="Low">Low</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className={fieldLabel}>Operational Decision</label>
+                          <select
+                            value={p6.incidentReport.operationalAction}
+                            onChange={(e) => p6.updateIncidentReport({ operationalAction: e.target.value as typeof p6.incidentReport.operationalAction })}
+                            className={`${field} mt-1`}
+                          >
+                            <option value="">Choose pause/rollback posture...</option>
+                            <option value="Pause affected path">Pause affected path &amp; retest</option>
+                            <option value="Full rollback to manual SOP">Full rollback to manual SOP</option>
+                            <option value="Continue unaffected paths only">Continue unaffected paths only</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={totals.q27Points < 5 || !allMcqsDone(s7Mcqs)}
+                        onClick={() => {
+                          p6.unlockScene(8);
+                          p6.openDrawer('pilot_scorecard');
+                        }}
+                        className={primaryBtn(totals.q27Points >= 5 && allMcqsDone(s7Mcqs))}
+                      >
+                        Pilot Authorization &amp; Scorecard (Scene 08)
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* SCENE 08: PILOT AUTHORIZATION & SCORECARD */}
+                {p6.activeDrawer === 'pilot_scorecard' && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center gap-5 rounded-3xl bg-[#0B1F19] p-5 text-white">
+                      <ScoreRing value={totals.total} size={96} stroke={10} />
+                      <div className="min-w-[200px] flex-1">
+                        <p className="flex items-center gap-2 text-sm font-extrabold text-[#FFD43B]">
+                          <ShieldCheck className="h-4 w-4 shrink-0" /> Stakeholder Authorization Status: {p6.phase6Outcome}
+                        </p>
+                        <p className="mt-1 text-white/70">
+                          Readiness Gate: <strong>{readiness.label}</strong> · Simulated Pilot: <strong>{p6.simulatedPilotRun ? 'Active' : 'Not Run'}</strong>
+                        </p>
+                        {p6.instructorFeedback && (
+                          <p className="mt-1 text-[#4ADE80]"><strong>Instructor Feedback:</strong> {p6.instructorFeedback}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    {p6.scorecardSubmitted && <Reaction who="ravi" ok={approved} text={verdict} retry={false} />}
+
+                    <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
+                      <div className={`${card} p-3`}>
+                        <span className="text-xs text-[#5b6b64]">Deploy (Q1–Q5)</span>
+                        <p className="text-base font-extrabold text-[#0B1F19]">{totals.deployJudgmentPoints}/20</p>
+                      </div>
+                      <div className={`${card} p-3`}>
+                        <span className="text-xs text-[#5b6b64]">Strategy (Q6–Q10)</span>
+                        <p className="text-base font-extrabold text-[#0B1F19]">{totals.deployStrategyMcqPoints}/10</p>
+                      </div>
+                      <div className={`${card} p-3`}>
+                        <span className="text-xs text-[#5b6b64]">Ready (Q11–Q15)</span>
+                        <p className="text-base font-extrabold text-[#0B1F19]">{totals.readinessMcqPoints}/10</p>
+                      </div>
+                      <div className={`${card} p-3`}>
+                        <span className="text-xs text-[#5b6b64]">Change (Q16–Q20)</span>
+                        <p className="text-base font-extrabold text-[#0B1F19]">{totals.changeTrainingMcqPoints}/10</p>
+                      </div>
+                      <div className={`${card} p-3`}>
+                        <span className="text-xs text-[#5b6b64]">Incident (Q21–Q24)</span>
+                        <p className="text-base font-extrabold text-[#0B1F19]">{totals.incidentMcqPoints}/12</p>
+                      </div>
+                      <div className={`${card} p-3`}>
+                        <span className="text-xs text-[#5b6b64]">Practicals Q25–27*</span>
+                        <p className="text-base font-extrabold text-[#0B1F19]">{totals.q25Points + totals.q26Points + totals.q27Points}/38</p>
+                      </div>
+                    </div>
+                    <p className="text-xs text-[#8a9a92]">
+                      *Practicals (Q25 Planner: {totals.q25Points}/20 · Q26 Change/Train: {totals.q26Points}/10 · Q27 Incident: {totals.q27Points}/8) are provisional pending instructor review.
+                    </p>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button type="button" onClick={() => downloadNorthstarPhase6Pdf(learnerName, p6)} className={softBtn}>
+                        <Download className="h-4 w-4 text-[#0F766E]" />
+                        Download Deployment &amp; Change Plan PDF
+                      </button>
+                      <button type="button" onClick={() => p6.submitPilotScorecard()} className={darkBtn(true)}>
+                        Submit for Pilot Authorization
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* PHASE 6 COMPLETE */}
+                {p6.activeDrawer === 'phase6_complete' && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center gap-5 rounded-3xl bg-[#0B1F19] p-6 text-white">
+                      <ScoreRing value={totals.total} size={112} stroke={11} />
+                      <div className="min-w-[220px] flex-1 space-y-1.5">
+                        <p className="flex items-center gap-2 text-base font-extrabold text-[#FFD43B]">
+                          <CheckCircle2 className="h-5 w-5 shrink-0" /> Phase 6 Approved for Controlled Pilot ({totals.total}/100)
+                        </p>
+                        <p className="text-white/75">
+                          Operational readiness, change management, SOP training, and incident containment are approved. In Phase 7, you will evaluate pilot KPIs, AI observability, 30-case evaluation datasets, and unit economics.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" onClick={() => downloadNorthstarPhase6Pdf(learnerName, p6)} className={softBtn}>
+                        <Download className="h-4 w-4 text-[#0F766E]" />
+                        Download Deployment &amp; Change Plan PDF
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canEnterPhase7}
+                        title={phase7BlockReason}
+                        onClick={() => {
+                          if (!canEnterPhase7) return;
+                          const res = useNorthstarPhase7Store.getState().enterPhase7(false);
+                          if (res.entered) p6.closeDrawer();
+                        }}
+                        className={primaryBtn(canEnterPhase7)}
+                      >
+                        Enter Phase 7 — Monitoring
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* NOTES DRAWER */}
+                {p6.activeDrawer === 'p6_notes_drawer' && (
+                  <div className="space-y-3">
+                    <div className="flex gap-2">
+                      <input
+                        value={newNote}
+                        onChange={(e) => setNewNote(e.target.value)}
+                        placeholder="Add Phase 6 deployment/change note..."
+                        className={`${field} flex-1`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!newNote.trim()) return;
+                          p6.addNote(`Scene ${p6.scene}`, newNote.trim());
+                          setNewNote('');
+                        }}
+                        className={`${darkBtn(true)} shrink-0`}
+                      >
+                        Save Note
+                      </button>
+                    </div>
+                    {p6.notes.map((n) => (
+                      <div key={n.id} className={`${card} flex justify-between gap-2 p-3`}>
+                        <span><strong>[{n.source}]</strong> {n.text}</span>
+                        <button type="button" onClick={() => p6.removeNote(n.id)} className="cursor-pointer font-semibold text-[#b42318]">Delete</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
+          </motion.div>
         </div>
       )}
     </>

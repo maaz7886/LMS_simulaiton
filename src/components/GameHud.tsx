@@ -44,6 +44,7 @@ import {
   countNonEmptyLines,
   countWords,
 } from '../config/northstarConfig';
+import { useGameStore } from '../store/useGameStore';
 import { useNorthstarPhase1Store } from '../store/useNorthstarPhase1Store';
 import { useNorthstarPhase2Store } from '../store/useNorthstarPhase2Store';
 import { useNorthstarPhase3Store } from '../store/useNorthstarPhase3Store';
@@ -338,25 +339,20 @@ export const GameHud: React.FC<{
   const p8Active = p8Full.phase8Active;
   const p8Scene = p8Full.scene;
 
+  // The game HUD (components/phase1 and components/game) replaces the generic bars.
+  const menuOpen = useGameStore((s) => s.menuOpen);
+  const gameHud = isNorthstar && !menuOpen;
+
   const northstarDecisions = [
     ...PHASE1_MCQS.filter((m) => Boolean(p1Full.mcqAnswers[m.id]?.latestAttempt)).map((m) => {
       const a = p1Full.mcqAnswers[m.id];
-      const earned = a.isCorrectLatest
-        ? a.isCorrectFirstTry
-          ? m.points
-          : m.points > 1
-          ? Math.max(1, m.points - 1)
-          : 1
-        : 0;
       return {
         id: `p1_${m.id}`,
         phase: 'Phase 1',
         certification: m.competencyLabel.split(' · ')[0] || 'AI-Native Project Management',
         type: 'decision' as const,
         choiceLabel: `${m.title}: Option ${a.latestAttempt}`,
-        impactSummary: a.isCorrectLatest
-          ? `Aligned (+${earned} ${earned === 1 ? 'pt' : 'pts'})`
-          : 'Needs revision',
+        impactSummary: a.isCorrectLatest ? 'Accepted' : 'Still open',
         timestamp: `Scene 0${m.scene}`,
       };
     }),
@@ -377,21 +373,20 @@ export const GameHud: React.FC<{
             certification: 'AI-Native Project Management',
             type: 'decision' as const,
             choiceLabel: 'As-Is Process Map Submitted (Q17–Q20)',
-            impactSummary: `Score: ${p1Full.processMapScore}/40 pts${p1Full.skippedShadowingPenaltyApplied ? ' (-5d / -10% Trust skip penalty)' : ''}`,
+            impactSummary: `Handed to Ravi${p1Full.skippedShadowingPenaltyApplied ? ' (-5d / -10% Trust skip penalty)' : ''}`,
             timestamp: 'Scene 05',
           },
         ]
       : []),
     ...PHASE1_DECISIONS.filter((d) => Boolean(p1Full.decisionAnswers[d.id]?.latestAttempt)).map((d) => {
       const a = p1Full.decisionAnswers[d.id];
-      const earned = a.isCorrectLatest ? (a.isCorrectFirstTry ? d.points : Math.max(1, d.points - 1)) : 0;
       return {
         id: `p1_${d.id}`,
         phase: 'Phase 1',
         certification: d.competencyLabel.split(' · ')[0] || 'AI-Native Product Management',
         type: 'decision' as const,
         choiceLabel: `${d.title}: Option ${a.latestAttempt}`,
-        impactSummary: `${a.isCorrectLatest ? `Aligned (+${earned} pts)` : 'Review rationale'}${a.justification ? ` · "${a.justification}"` : ''}`,
+        impactSummary: `${a.isCorrectLatest ? 'Accepted' : 'Still open'}${a.justification ? ` · "${a.justification}"` : ''}`,
         timestamp: 'Scene 06',
       };
     }),
@@ -1055,7 +1050,7 @@ export const GameHud: React.FC<{
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3.5 sm:p-4">
       {/* TOP BAR */}
-      <div data-hud-top-bar className="flex flex-wrap items-start justify-between gap-2.5">
+      <div data-hud-top-bar className={gameHud ? 'hidden' : 'flex flex-wrap items-start justify-between gap-2.5'}>
         {/* Top Left: Phase (1-6) + Clickable Certification Brief Pill */}
         <div className="pointer-events-auto relative">
           <div className="bg-white/92 backdrop-blur-md border border-[#064E3B]/15 rounded-xl px-3 py-2 shadow-sm flex items-center gap-2.5">
@@ -1318,9 +1313,9 @@ export const GameHud: React.FC<{
       </div>
 
       {/* CENTRE-BOTTOM OVERLAYS */}
-      <div className="flex flex-col items-center gap-2.5 mt-auto mb-2">
+      <div className={`flex flex-col items-center gap-2.5 mt-auto ${gameHud && !activeNode ? 'mb-28' : 'mb-2'}`}>
         <AnimatePresence>
-          {(!onboardingDismissed || tourOpen) && !activeNode && (
+          {((!onboardingDismissed && !isNorthstar) || tourOpen) && !activeNode && (
             <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
@@ -1834,7 +1829,7 @@ export const GameHud: React.FC<{
             <div className="pointer-events-auto inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-100 border border-amber-300 text-amber-950 text-xs font-bold shadow-md">
               Waiting for your instructor to unlock Phase {effectiveNorthstarPhase}...
             </div>
-          ) : isNorthstar ? (
+          ) : gameHud ? null : isNorthstar ? (
             <button
               type="button"
               onClick={() => {
@@ -1863,7 +1858,7 @@ export const GameHud: React.FC<{
           )}
 
           {/* Bottom Right: Compact Controls Hint */}
-          <div className="hidden md:block text-[11px] text-[#17211C]/70 bg-white/85 backdrop-blur-sm px-2.5 py-1.5 rounded-lg border border-[#064E3B]/10">
+          <div className="hidden md:block ml-auto text-[11px] text-[#17211C]/70 bg-white/85 backdrop-blur-sm px-2.5 py-1.5 rounded-lg border border-[#064E3B]/10">
             Click floor to walk · WASD pan · R reset · O overview
           </div>
         </div>
