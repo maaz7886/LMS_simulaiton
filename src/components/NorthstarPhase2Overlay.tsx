@@ -242,7 +242,6 @@ export const NorthstarPhase2Overlay: React.FC = () => {
 
   const p2 = useNorthstarPhase2Store();
   const p3Active = useNorthstarPhase3Store((s) => s.phase3Active);
-  const p3StoreLocked = useNorthstarPhase3Store((s) => s.phase3Locked);
   const p4Active = useNorthstarPhase4Store((s) => s.phase4Active);
   const p5Active = useNorthstarPhase5Store((s) => s.phase5Active);
   const menuOpen = useGameStore((s) => s.menuOpen);
@@ -285,7 +284,7 @@ export const NorthstarPhase2Overlay: React.FC = () => {
 
   const p1Continuity = p2.phase1Continuity ?? getPhase1ContinuitySummary();
   const phase3CohortUnlocked = isCohortPhaseUnlocked(3);
-  const p3LockedByInstructor = p2.phase3Locked || p3StoreLocked || !phase3CohortUnlocked;
+  const p3LockedByInstructor = !phase3CohortUnlocked;
   const canEnterPhase3 =
     p2.unlockedScenes.includes(7) &&
     Boolean(p2.charterRubric?.approved) &&

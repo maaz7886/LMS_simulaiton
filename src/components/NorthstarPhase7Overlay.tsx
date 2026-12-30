@@ -201,8 +201,7 @@ export const NorthstarPhase7Overlay: React.FC = () => {
 
   void cohortTick;
   const p8CohortUnlocked = isCohortPhaseUnlocked(8);
-  const p8StoreLocked = useNorthstarPhase8Store((s) => s.phase8Locked);
-  const p8LockedByInstructor = p7.phase8Locked || p8StoreLocked || !p8CohortUnlocked;
+  const p8LockedByInstructor = !p8CohortUnlocked;
   const canEnterPhase8 = p7.instructorReviewed && p7.approvedForPhase8 && !p8LockedByInstructor;
   const phase8BlockReason =
     !p7.instructorReviewed || !p7.approvedForPhase8

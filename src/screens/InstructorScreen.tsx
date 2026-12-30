@@ -275,6 +275,8 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
   const [remoteSnapshot, setRemoteSnapshot] = useState<InstructorCohortSnapshot | null>(null);
   const [remoteLoading, setRemoteLoading] = useState(false);
   const [remoteError, setRemoteError] = useState<string | null>(null);
+  const [lockBusy, setLockBusy] = useState(false);
+  const [lockNotice, setLockNotice] = useState<string | null>(null);
   const [inspectedRun, setInspectedRun] = useState<InstructorLearnerRunRow | null>(null);
 
   const p1 = useNorthstarPhase1Store();
@@ -483,6 +485,59 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
     );
   }
 
+  const cohortLockEnabled = isSupabaseConfigured
+    ? (remoteSnapshot?.phaseLockEnabled ?? true)
+    : cohort.phaseLockEnabled;
+  const cohortUnlockedPhase = isSupabaseConfigured
+    ? (remoteSnapshot?.unlockedPhase ?? 0)
+    : cohort.unlockedPhase;
+  const isCohortPhaseOpen = (phase: number) =>
+    !cohortLockEnabled || phase <= cohortUnlockedPhase;
+  const activeCohortLabel = isSupabaseConfigured
+    ? selectedCohort || 'selected cohort'
+    : 'local cohort';
+
+  const applyCohortPhaseLock = async (enabled: boolean, phase: number) => {
+    const clamped = Math.max(0, Math.min(8, phase));
+    setLockNotice(null);
+    if (isSupabaseConfigured) {
+      if (!selectedCohort) {
+        setRemoteError('Select a cohort first before changing phase locks.');
+        return;
+      }
+      setLockBusy(true);
+      const res = await setRemoteCohortPhaseLock(
+        selectedCohort,
+        selectedProject,
+        enabled,
+        clamped
+      );
+      setLockBusy(false);
+      if (!res.ok) {
+        setRemoteError(res.error || 'Failed to update cohort lock.');
+        return;
+      }
+      setRemoteError(null);
+      setLockNotice(
+        enabled
+          ? clamped === 0
+            ? `Locked all phases for "${selectedCohort}".`
+            : `Unlocked Phases 1–${clamped} for "${selectedCohort}".`
+          : `Phase lock disabled (all phases open) for "${selectedCohort}".`
+      );
+      await reloadRemoteSnapshot();
+    } else {
+      setCohortPhaseLock(enabled, clamped);
+      setLockNotice(
+        enabled
+          ? clamped === 0
+            ? 'Locked all phases (local cohort).'
+            : `Unlocked Phases 1–${clamped} (local cohort).`
+          : 'Phase lock disabled (all phases open, local cohort).'
+      );
+    }
+  };
+
   const learners = Object.values(cohort.learners).sort((a, b) => b.updatedAt - a.updatedAt);
   const splitEntries = Object.entries(cohort.decisionSplits);
   const p1Totals = computePhase1Totals(p1);
@@ -653,6 +708,30 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
           </div>
         </div>
 
+        {(lockNotice || remoteError) && (
+          <div className="space-y-2">
+            {lockNotice && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-[#064E3B] font-semibold flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-[#0F766E] shrink-0" />
+                  {lockNotice}
+                </span>
+                <button type="button" onClick={() => setLockNotice(null)} className="underline cursor-pointer">
+                  Dismiss
+                </button>
+              </div>
+            )}
+            {remoteError && activeTab !== 'cohort' && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 font-medium flex items-center justify-between gap-2">
+                <span>{remoteError}</span>
+                <button type="button" onClick={() => setRemoteError(null)} className="underline cursor-pointer">
+                  Dismiss
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {activeTab === 'northstar_p6' ? (
           <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -677,8 +756,19 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                 <button type="button" onClick={p6.togglePhase6Pause} className="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 font-bold cursor-pointer">
                   {p6.phase6Paused ? 'Resume Phase 6' : 'Pause Phase 6'}
                 </button>
-                <button type="button" onClick={() => (p6.phase7Locked ? p6.unlockPhase7() : p6.lockPhase7())} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 font-bold cursor-pointer">
-                  {p6.phase7Locked ? 'Phase 7 Locked (Unlock)' : 'Phase 7 Unlocked (Lock)'}
+                <button
+                  type="button"
+                  disabled={lockBusy}
+                  onClick={() => void applyCohortPhaseLock(true, isCohortPhaseOpen(7) ? 6 : 7)}
+                  className={`px-3 py-1.5 rounded-lg border font-bold cursor-pointer disabled:opacity-50 ${
+                    isCohortPhaseOpen(7)
+                      ? 'border-emerald-300 bg-emerald-50 text-[#064E3B]'
+                      : 'border-[#FFD43B] bg-[#FFD43B] text-[#17211C]'
+                  }`}
+                >
+                  {isCohortPhaseOpen(7)
+                    ? `Phase 7 Open for ${activeCohortLabel} (Lock)`
+                    : `Unlock Phase 7 for ${activeCohortLabel}`}
                 </button>
                 <button type="button" onClick={p6.resetPhase6} className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 font-bold cursor-pointer">
                   Reset Phase 6
@@ -748,8 +838,19 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                 <button type="button" onClick={p7.togglePhase7Pause} className="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 font-bold cursor-pointer">
                   {p7.phase7Paused ? 'Resume Phase 7' : 'Pause Phase 7'}
                 </button>
-                <button type="button" onClick={() => (p7.phase8Locked ? p7.unlockPhase8() : p7.lockPhase8())} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 font-bold cursor-pointer">
-                  {p7.phase8Locked ? 'Phase 8 Locked (Unlock)' : 'Phase 8 Unlocked (Lock)'}
+                <button
+                  type="button"
+                  disabled={lockBusy}
+                  onClick={() => void applyCohortPhaseLock(true, isCohortPhaseOpen(8) ? 7 : 8)}
+                  className={`px-3 py-1.5 rounded-lg border font-bold cursor-pointer disabled:opacity-50 ${
+                    isCohortPhaseOpen(8)
+                      ? 'border-emerald-300 bg-emerald-50 text-[#064E3B]'
+                      : 'border-[#FFD43B] bg-[#FFD43B] text-[#17211C]'
+                  }`}
+                >
+                  {isCohortPhaseOpen(8)
+                    ? `Phase 8 Open for ${activeCohortLabel} (Lock)`
+                    : `Unlock Phase 8 for ${activeCohortLabel}`}
                 </button>
                 <button type="button" onClick={p7.resetPhase7} className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 font-bold cursor-pointer">
                   Reset Phase 7
@@ -921,10 +1022,17 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                   </button>
                   <button
                     type="button"
-                    onClick={() => (p5.phase5Locked ? p5.unlockPhase5() : p5.lockPhase5())}
-                    className="px-3 py-1.5 rounded-lg bg-[#FFD43B] text-[#17211C] text-xs font-bold cursor-pointer"
+                    disabled={lockBusy}
+                    onClick={() => void applyCohortPhaseLock(true, isCohortPhaseOpen(5) ? 4 : 5)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-50 ${
+                      isCohortPhaseOpen(5)
+                        ? 'bg-emerald-50 border border-emerald-300 text-[#064E3B]'
+                        : 'bg-[#FFD43B] text-[#17211C]'
+                    }`}
                   >
-                    {p5.phase5Locked ? 'Unlock Phase 5' : 'Lock Phase 5'}
+                    {isCohortPhaseOpen(5)
+                      ? `Phase 5 Open for ${activeCohortLabel} (Lock)`
+                      : `Unlock Phase 5 for ${activeCohortLabel}`}
                   </button>
                   <button
                     type="button"
@@ -935,11 +1043,14 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                   </button>
                   <button
                     type="button"
-                    onClick={() => (p5.phase6Locked ? p5.unlockPhase6() : p5.lockPhase6())}
-                    className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    disabled={lockBusy}
+                    onClick={() => void applyCohortPhaseLock(true, isCohortPhaseOpen(6) ? 5 : 6)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
-                    {p5.phase6Locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                    {p5.phase6Locked ? 'Phase 6 Locked (Unlock)' : 'Phase 6 Unlocked (Lock)'}
+                    {isCohortPhaseOpen(6) ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                    {isCohortPhaseOpen(6)
+                      ? `Phase 6 Open for ${activeCohortLabel} (Lock)`
+                      : `Unlock Phase 6 for ${activeCohortLabel}`}
                   </button>
                   <button
                     type="button"
@@ -1098,18 +1209,28 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                   </button>
                   <button
                     type="button"
-                    onClick={() => (p4.phase4Locked ? p4.unlockPhase4() : p4.lockPhase4())}
-                    className="px-3 py-1.5 rounded-lg bg-[#FFD43B] text-[#17211C] text-xs font-bold cursor-pointer"
+                    disabled={lockBusy}
+                    onClick={() => void applyCohortPhaseLock(true, isCohortPhaseOpen(4) ? 3 : 4)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-50 ${
+                      isCohortPhaseOpen(4)
+                        ? 'bg-emerald-50 border border-emerald-300 text-[#064E3B]'
+                        : 'bg-[#FFD43B] text-[#17211C]'
+                    }`}
                   >
-                    {p4.phase4Locked ? 'Unlock Phase 4' : 'Lock Phase 4'}
+                    {isCohortPhaseOpen(4)
+                      ? `Phase 4 Open for ${activeCohortLabel} (Lock)`
+                      : `Unlock Phase 4 for ${activeCohortLabel}`}
                   </button>
                   <button
                     type="button"
-                    onClick={() => (p4.phase5Locked ? p4.unlockPhase5() : p4.lockPhase5())}
-                    className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer flex items-center gap-1"
+                    disabled={lockBusy}
+                    onClick={() => void applyCohortPhaseLock(true, isCohortPhaseOpen(5) ? 4 : 5)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer flex items-center gap-1 disabled:opacity-50"
                   >
-                    {p4.phase5Locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                    {p4.phase5Locked ? 'Phase 5 Locked (Unlock)' : 'Phase 5 Unlocked (Lock)'}
+                    {isCohortPhaseOpen(5) ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                    {isCohortPhaseOpen(5)
+                      ? `Phase 5 Open for ${activeCohortLabel} (Lock)`
+                      : `Unlock Phase 5 for ${activeCohortLabel}`}
                   </button>
                   <button
                     type="button"
@@ -1235,14 +1356,17 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                   </button>
                   <button
                     type="button"
-                    onClick={() => (p3.phase3Locked ? p3.unlockPhase3() : p3.lockPhase3())}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer border ${
-                      p3.phase3Locked
-                        ? 'bg-[#FFD43B] border-[#FFD43B] text-[#17211C]'
-                        : 'bg-emerald-50 border-emerald-300 text-[#064E3B]'
+                    disabled={lockBusy}
+                    onClick={() => void applyCohortPhaseLock(true, isCohortPhaseOpen(3) ? 2 : 3)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer border disabled:opacity-50 ${
+                      isCohortPhaseOpen(3)
+                        ? 'bg-emerald-50 border-emerald-300 text-[#064E3B]'
+                        : 'bg-[#FFD43B] border-[#FFD43B] text-[#17211C]'
                     }`}
                   >
-                    {p3.phase3Locked ? 'Unlock Phase 3 for Learners' : 'Phase 3 Unlocked (Click to Lock)'}
+                    {isCohortPhaseOpen(3)
+                      ? `Phase 3 Open for ${activeCohortLabel} (Lock)`
+                      : `Unlock Phase 3 for ${activeCohortLabel}`}
                   </button>
                   <button
                     type="button"
@@ -1260,8 +1384,8 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                     Reset Phase 3
                   </button>
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 text-xs font-semibold">
-                    <Lock className="w-3.5 h-3.5" />
-                    Phase 4 Locked
+                    {isCohortPhaseOpen(4) ? <Unlock className="w-3.5 h-3.5 text-[#064E3B]" /> : <Lock className="w-3.5 h-3.5" />}
+                    {isCohortPhaseOpen(4) ? 'Phase 4 Open' : 'Phase 4 Locked'}
                   </span>
                 </div>
               </div>
@@ -1409,21 +1533,21 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                   </button>
                   <button
                     type="button"
+                    disabled={lockBusy}
                     onClick={() => {
-                      if (p1.phase2Locked) {
-                        p1.unlockPhase2();
-                      } else {
-                        p1.lockPhase2();
-                        p2.exitToPhase1();
-                      }
+                      const opening = !isCohortPhaseOpen(2);
+                      if (opening) p1.unlockPhase2();
+                      void applyCohortPhaseLock(true, opening ? 2 : 1);
                     }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer border ${
-                      p1.phase2Locked
-                        ? 'bg-[#FFD43B] border-[#FFD43B] text-[#17211C]'
-                        : 'bg-emerald-50 border-emerald-300 text-[#064E3B]'
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer border disabled:opacity-50 ${
+                      isCohortPhaseOpen(2)
+                        ? 'bg-emerald-50 border-emerald-300 text-[#064E3B]'
+                        : 'bg-[#FFD43B] border-[#FFD43B] text-[#17211C]'
                     }`}
                   >
-                    {p1.phase2Locked ? 'Unlock Phase 2 for Learners' : 'Phase 2 Unlocked (Click to Lock)'}
+                    {isCohortPhaseOpen(2)
+                      ? `Phase 2 Open for ${activeCohortLabel} (Lock)`
+                      : `Unlock Phase 2 for ${activeCohortLabel}`}
                   </button>
                   <button
                     type="button"
@@ -1441,8 +1565,8 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                     Reset Phase 2
                   </button>
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 text-xs font-semibold">
-                    <Lock className="w-3.5 h-3.5" />
-                    Phase 3 Locked
+                    {isCohortPhaseOpen(3) ? <Unlock className="w-3.5 h-3.5 text-[#064E3B]" /> : <Lock className="w-3.5 h-3.5" />}
+                    {isCohortPhaseOpen(3) ? 'Phase 3 Open' : 'Phase 3 Locked'}
                   </span>
                 </div>
               </div>
@@ -1663,13 +1787,15 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
                   </h2>
                   <span
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                      p1.phase2Locked
-                        ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                        : 'bg-emerald-100 text-[#064E3B] border border-emerald-300'
+                      isCohortPhaseOpen(2)
+                        ? 'bg-emerald-100 text-[#064E3B] border border-emerald-300'
+                        : 'bg-amber-100 text-amber-900 border border-amber-300'
                     }`}
                   >
-                    {p1.phase2Locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                    {p1.phase2Locked ? 'Phase 2 Locked' : 'Phase 2 Unlocked'}
+                    {isCohortPhaseOpen(2) ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+                    {isCohortPhaseOpen(2)
+                      ? `Phase 2 Open (${activeCohortLabel})`
+                      : `Phase 2 Locked (${activeCohortLabel})`}
                   </span>
                   <span
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
@@ -2068,86 +2194,73 @@ export const InstructorScreen: React.FC<{ onExit: () => void }> = ({ onExit }) =
         )}
 
         {/* (a) Phase Lock Controls */}
-        {(() => {
-          const lockEnabled = isSupabaseConfigured
-            ? (remoteSnapshot?.phaseLockEnabled ?? true)
-            : cohort.phaseLockEnabled;
-          const unlockedPhaseNum = isSupabaseConfigured
-            ? (remoteSnapshot?.unlockedPhase ?? 0)
-            : cohort.unlockedPhase;
-
-          const applyPhaseLock = async (enabled: boolean, phase: number) => {
-            if (isSupabaseConfigured && selectedCohort) {
-              const res = await setRemoteCohortPhaseLock(selectedCohort, selectedProject, enabled, phase);
-              if (!res.ok) setRemoteError(res.error || 'Failed to update cohort lock.');
-              else await reloadRemoteSnapshot();
-            } else {
-              setCohortPhaseLock(enabled, phase);
-            }
-          };
-
-          return (
-            <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  {lockEnabled ? (
-                    <Lock className="w-4 h-4 text-amber-600" />
-                  ) : (
-                    <Unlock className="w-4 h-4 text-[#064E3B]" />
-                  )}
-                  <h2 className="text-sm font-bold text-[#064E3B]">
-                    Cohort Phase Lock (
-                    {lockEnabled
-                      ? unlockedPhaseNum === 0
-                        ? 'All Phases Locked'
-                        : `Unlocked up to Phase ${unlockedPhaseNum}`
-                      : 'All Phases Open'}
-                    )
-                  </h2>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void applyPhaseLock(true, 0)}
-                    className="px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 text-xs font-bold cursor-pointer"
-                  >
-                    Lock All
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void applyPhaseLock(!lockEnabled, unlockedPhaseNum)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
-                      lockEnabled
-                        ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                        : 'bg-[#064E3B] text-white'
-                    }`}
-                  >
-                    {lockEnabled ? 'Disable Phase Lock' : 'Enable Phase Lock'}
-                  </button>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
-                {[1, 2, 3, 4, 5, 6, 7, 8].map((p) => {
-                  const isOpen = !lockEnabled || p <= unlockedPhaseNum;
-                  return (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => void applyPhaseLock(true, p)}
-                      className={`py-2 px-2.5 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
-                        isOpen
-                          ? 'bg-emerald-50 border-[#064E3B] text-[#064E3B]'
-                          : 'bg-[#F5F7F6] border-[#064E3B]/15 text-[#17211C]/60'
-                      }`}
-                    >
-                      Unlock Phase {p}
-                    </button>
-                  );
-                })}
-              </div>
+        <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              {cohortLockEnabled ? (
+                <Lock className="w-4 h-4 text-amber-600" />
+              ) : (
+                <Unlock className="w-4 h-4 text-[#064E3B]" />
+              )}
+              <h2 className="text-sm font-bold text-[#064E3B]">
+                Cohort Phase Lock — {activeCohortLabel} (
+                {cohortLockEnabled
+                  ? cohortUnlockedPhase === 0
+                    ? 'All Phases Locked'
+                    : `Unlocked up to Phase ${cohortUnlockedPhase}`
+                  : 'All Phases Open'}
+                )
+              </h2>
             </div>
-          );
-        })()}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={lockBusy}
+                onClick={() => void applyCohortPhaseLock(true, 0)}
+                className="px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                Lock All
+              </button>
+              <button
+                type="button"
+                disabled={lockBusy}
+                onClick={() => void applyCohortPhaseLock(!cohortLockEnabled, cohortUnlockedPhase)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 ${
+                  cohortLockEnabled
+                    ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                    : 'bg-[#064E3B] text-white'
+                }`}
+              >
+                {cohortLockEnabled ? 'Disable Phase Lock' : 'Enable Phase Lock'}
+              </button>
+            </div>
+          </div>
+          {isSupabaseConfigured && remoteSnapshot && remoteSnapshot.runs.length === 0 && (
+            <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
+              Note: No learner runs recorded in “{selectedCohort}” yet. Confirm you selected the cohort your learners belong to (e.g., Fall 2026).
+            </p>
+          )}
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((p) => {
+              const isOpen = isCohortPhaseOpen(p);
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  disabled={lockBusy}
+                  onClick={() => void applyCohortPhaseLock(true, p)}
+                  className={`py-2 px-2.5 rounded-xl text-xs font-bold border cursor-pointer transition-colors disabled:opacity-50 ${
+                    isOpen
+                      ? 'bg-emerald-50 border-[#064E3B] text-[#064E3B]'
+                      : 'bg-[#F5F7F6] border-[#064E3B]/15 text-[#17211C]/60'
+                  }`}
+                >
+                  Unlock Phase {p}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         {/* (b) Live Learner Dashboard */}
         <div className="bg-white rounded-2xl border border-[#064E3B]/15 p-5 shadow-sm space-y-3">

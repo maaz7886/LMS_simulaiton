@@ -247,8 +247,7 @@ export const NorthstarPhase6Overlay: React.FC = () => {
 
   void cohortTick;
   const p7CohortUnlocked = isCohortPhaseUnlocked(7);
-  const p7StoreLocked = useNorthstarPhase7Store((s) => s.phase7Locked);
-  const p7LockedByInstructor = p6.phase7Locked || p7StoreLocked || !p7CohortUnlocked;
+  const p7LockedByInstructor = !p7CohortUnlocked;
   const canEnterPhase7 =
     p6.instructorReviewed &&
     p6.phase6Outcome === 'Approved for controlled pilot' &&

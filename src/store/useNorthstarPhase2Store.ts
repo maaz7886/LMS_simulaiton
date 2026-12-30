@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { simZustandStorage } from './simStorage';
+import { isCohortPhaseUnlocked } from './cohortSync';
 import { isSupabaseConfigured } from '../lib/supabaseClient';
 import {
   ProcessRowCellValues,
@@ -539,11 +540,13 @@ export const useNorthstarPhase2Store = create<NorthstarPhase2State>()(
     (set, get) => ({
       ...INITIAL_PHASE2_DATA,
 
-      enterPhase2: () =>
+      enterPhase2: () => {
+        if (!isCohortPhaseUnlocked(2)) return;
         set({
           phase2Active: true,
           phase1Continuity: getPhase1ContinuitySummary(),
-        }),
+        });
+      },
       syncPhase1Continuity: () => {
         const summary = getPhase1ContinuitySummary();
         set({ phase1Continuity: summary });

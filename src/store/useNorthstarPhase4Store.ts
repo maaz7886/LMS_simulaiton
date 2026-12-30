@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { simZustandStorage } from './simStorage';
+import { isCohortPhaseUnlocked } from './cohortSync';
 import {
   PHASE4_AUTONOMY_ACTIVITIES,
   PHASE4_MCQS,
@@ -686,7 +687,10 @@ export const useNorthstarPhase4Store = create<NorthstarPhase4State>()(
       lockPhase4: () => set({ phase4Locked: true, phase4Active: false, activeDrawer: null }),
       unlockPhase5: () => set({ phase5Locked: false }),
       lockPhase5: () => set({ phase5Locked: true }),
-      enterPhase4: () => set({ phase4Active: true, phase4Locked: false }),
+      enterPhase4: () => {
+        if (!isCohortPhaseUnlocked(4)) return;
+        set({ phase4Active: true, phase4Locked: false });
+      },
       exitToPhase3: () => set({ phase4Active: false, activeDrawer: null }),
       togglePhase4Pause: () => set((s) => ({ phase4Paused: !s.phase4Paused })),
       openDrawer: (drawer) => set({ activeDrawer: drawer }),

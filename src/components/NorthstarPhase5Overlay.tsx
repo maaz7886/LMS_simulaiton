@@ -283,8 +283,7 @@ export const NorthstarPhase5Overlay: React.FC = () => {
 
   void cohortTick;
   const p6CohortUnlocked = isCohortPhaseUnlocked(6);
-  const p6StoreLocked = useNorthstarPhase6Store((s) => s.phase6Locked);
-  const p6LockedByInstructor = p5.phase6Locked || p6StoreLocked || !p6CohortUnlocked;
+  const p6LockedByInstructor = !p6CohortUnlocked;
   const canEnterPhase6 =
     p5.instructorReviewed &&
     p5.uatOutcome === 'Approved for controlled pilot' &&
@@ -1415,7 +1414,7 @@ export const NorthstarPhase5Overlay: React.FC = () => {
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E3EAE6]">
                     <span className="inline-flex items-center gap-1.5 text-[#6b7c74] font-semibold">
                       <Lock className="w-3.5 h-3.5 text-[#0B1F19]" />
-                      {p5.phase6Locked
+                      {p6LockedByInstructor
                         ? 'Phase 6 remains locked until instructor authorizes progression'
                         : 'Phase 6 Unlocked by Instructor'}
                     </span>

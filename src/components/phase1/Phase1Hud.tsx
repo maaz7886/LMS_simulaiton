@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, Check, ChevronDown, ChevronUp, Lock, Menu, NotebookPen, Target, UserCheck, X } from 'lucide-react';
 import { Phase1Scene } from '../../store/useNorthstarPhase1Store';
@@ -7,7 +7,7 @@ import { useNorthstarPhase1Store } from '../../store/useNorthstarPhase1Store';
 import { useNorthstarPhase2Store } from '../../store/useNorthstarPhase2Store';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useGameStore } from '../../store/useGameStore';
-import { isCohortPhaseUnlocked } from '../../store/cohortSync';
+import { isCohortPhaseUnlocked, subscribeCohortState } from '../../store/cohortSync';
 import { CallCountdown } from './CallCountdown';
 import { usePhase1GameStore } from '../../store/usePhase1GameStore';
 import { CastId, Portrait, ScoreRing, primaryBtn } from './ui';
@@ -44,6 +44,9 @@ export const Phase1Hud: React.FC<Props> = ({ learnerName, onContinue, onAccept }
   const trust = useSimulationStore((s) => s.trust);
   const elapsed = usePhase1GameStore((s) => s.elapsed);
   const [trackerOpen, setTrackerOpen] = useState(() => window.innerWidth >= 1024);
+  const [, setCohortTick] = useState(0);
+
+  useEffect(() => subscribeCohortState(() => setCohortTick((v) => v + 1)), []);
 
   const menuOpen = useGameStore((s) => s.menuOpen);
   const dialogueOpen = useSimulationStore((s) => Boolean(s.activeDialogueNodeId));

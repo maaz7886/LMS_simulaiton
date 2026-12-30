@@ -225,7 +225,6 @@ export const NorthstarPhase3Overlay: React.FC = () => {
   const p2 = useNorthstarPhase2Store();
   const p3 = useNorthstarPhase3Store();
   const p4Active = useNorthstarPhase4Store((s) => s.phase4Active);
-  const p4Locked = useNorthstarPhase4Store((s) => s.phase4Locked);
   const p5Active = useNorthstarPhase5Store((s) => s.phase5Active);
   const menuOpen = useGameStore((s) => s.menuOpen);
   const dialogueOpen = useSimulationStore((s) => Boolean(s.activeDialogueNodeId));
@@ -268,7 +267,7 @@ export const NorthstarPhase3Overlay: React.FC = () => {
 
   const p1Continuity = p1.processMapSubmitted || p1.notes.length > 0 ? p1 : getPhase1ContinuitySummary();
   const phase4CohortUnlocked = isCohortPhaseUnlocked(4);
-  const p4LockedByInstructor = p3.phase4Locked || p4Locked || !phase4CohortUnlocked;
+  const p4LockedByInstructor = !phase4CohortUnlocked;
   const canEnterPhase4 =
     p3.unlockedScenes.includes(8) &&
     Boolean(p3.reportRubric?.approved) &&

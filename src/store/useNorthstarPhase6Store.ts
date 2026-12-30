@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { simZustandStorage } from './simStorage';
+import { isCohortPhaseUnlocked } from './cohortSync';
 import { useNorthstarPhase5Store } from './useNorthstarPhase5Store';
 import {
   PHASE6_MCQS,
@@ -427,6 +428,13 @@ export const useNorthstarPhase6Store = create<NorthstarPhase6State>()(
       unlockPhase7: () => set({ phase7Locked: false }),
       lockPhase7: () => set({ phase7Locked: true }),
       enterPhase6: (allowPracticeOverride = true) => {
+        if (!isCohortPhaseUnlocked(6)) {
+          return {
+            entered: false,
+            practiceMode: false,
+            reason: 'Waiting for your instructor to unlock Phase 6.',
+          };
+        }
         const p5 = useNorthstarPhase5Store.getState();
         const p5Approved = p5.uatOutcome === 'Approved for controlled pilot' && p5.instructorReviewed && !p5.practiceMode;
         if (!p5Approved && !allowPracticeOverride) {

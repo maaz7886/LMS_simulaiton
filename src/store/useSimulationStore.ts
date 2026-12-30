@@ -42,6 +42,7 @@ import { useNorthstarPhase8Store } from './useNorthstarPhase8Store';
 import { playerPositionRef } from './playerPositionRef';
 import {
   getOrCreateLearnerId,
+  isCohortPhaseUnlocked,
   publishLearnerProgress,
   recordCohortDecisionSplit,
 } from './cohortSync';
@@ -446,6 +447,35 @@ export const useSimulationStore = create<SimulationState>()(
         if (dist < 0.75) {
           if (get().activeProject === 'northstar') {
             const p8 = useNorthstarPhase8Store.getState();
+            const p7 = useNorthstarPhase7Store.getState();
+            const p6 = useNorthstarPhase6Store.getState();
+            const p5 = useNorthstarPhase5Store.getState();
+            const p4 = useNorthstarPhase4Store.getState();
+            const p3 = useNorthstarPhase3Store.getState();
+            const p2 = useNorthstarPhase2Store.getState();
+            const targetPhase = p8.phase8Active
+              ? 8
+              : p7.phase7Active
+                ? 7
+                : p6.phase6Active
+                  ? 6
+                  : p5.phase5Active
+                    ? 5
+                    : p4.phase4Active
+                      ? 4
+                      : p3.phase3Active
+                        ? 3
+                        : p2.phase2Active
+                          ? 2
+                          : 1;
+            if (!isCohortPhaseUnlocked(targetPhase)) {
+              set({
+                activeZone: charDef.zoneId,
+                pendingInteractionChar: null,
+                lastConsequence: `Waiting for your instructor to unlock Phase ${targetPhase}.`,
+              });
+              return;
+            }
             if (p8.phase8Active) {
               if (charId === 'ravi') p8.openDrawer(p8.scene >= 9 ? 'final_completion' : 'final_review');
               else if (charId === 'arjun') p8.openDrawer('commercial_review');
@@ -454,7 +484,6 @@ export const useSimulationStore = create<SimulationState>()(
               set({ activeZone: charDef.zoneId, pendingInteractionChar: null });
               return;
             }
-            const p7 = useNorthstarPhase7Store.getState();
             if (p7.phase7Active) {
               if (charId === 'arjun') p7.openDrawer(p7.scene >= 5 ? 'unit_economics' : 'perf_review');
               else if (charId === 'karan') p7.openDrawer('observability_logs');
@@ -463,7 +492,6 @@ export const useSimulationStore = create<SimulationState>()(
               set({ activeZone: charDef.zoneId, pendingInteractionChar: null });
               return;
             }
-            const p6 = useNorthstarPhase6Store.getState();
             if (p6.phase6Active) {
               if (charId === 'ravi') p6.openDrawer('deploy_kickoff');
               else if (charId === 'karan') p6.openDrawer('deploy_strategy');
@@ -474,7 +502,6 @@ export const useSimulationStore = create<SimulationState>()(
               set({ activeZone: charDef.zoneId, pendingInteractionChar: null });
               return;
             }
-            const p5 = useNorthstarPhase5Store.getState();
             if (p5.phase5Active) {
               if (charId === 'ravi') {
                 p5.openDrawer(p5.scene === 10 ? 'uat_demo' : p5.scene === 9 ? 'mid_project_challenge' : 'exec_kickoff');
@@ -488,7 +515,6 @@ export const useSimulationStore = create<SimulationState>()(
               set({ activeZone: charDef.zoneId, pendingInteractionChar: null });
               return;
             }
-            const p4 = useNorthstarPhase4Store.getState();
             if (p4.phase4Active) {
               if (charId === 'ravi') {
                 p4.openDrawer(p4.scene === 9 ? 'phase4_complete' : p4.planSubmitted ? 'execution_approval' : 'ravi_execution_handoff');
@@ -502,7 +528,6 @@ export const useSimulationStore = create<SimulationState>()(
               set({ activeZone: charDef.zoneId, pendingInteractionChar: null });
               return;
             }
-            const p3 = useNorthstarPhase3Store.getState();
             if (p3.phase3Active) {
               if (charId === 'ravi') {
                 p3.openDrawer(
@@ -532,7 +557,6 @@ export const useSimulationStore = create<SimulationState>()(
               set({ activeZone: charDef.zoneId, pendingInteractionChar: null });
               return;
             }
-            const p2 = useNorthstarPhase2Store.getState();
             if (p2.phase2Active) {
               if (charId === 'ravi') {
                 p2.openDrawer(
@@ -597,6 +621,37 @@ export const useSimulationStore = create<SimulationState>()(
         if (pending) {
           if (get().activeProject === 'northstar') {
             const p8 = useNorthstarPhase8Store.getState();
+            const p7 = useNorthstarPhase7Store.getState();
+            const p6 = useNorthstarPhase6Store.getState();
+            const p5 = useNorthstarPhase5Store.getState();
+            const p4 = useNorthstarPhase4Store.getState();
+            const p3 = useNorthstarPhase3Store.getState();
+            const p2 = useNorthstarPhase2Store.getState();
+            const targetPhase = p8.phase8Active
+              ? 8
+              : p7.phase7Active
+                ? 7
+                : p6.phase6Active
+                  ? 6
+                  : p5.phase5Active
+                    ? 5
+                    : p4.phase4Active
+                      ? 4
+                      : p3.phase3Active
+                        ? 3
+                        : p2.phase2Active
+                          ? 2
+                          : 1;
+            if (!isCohortPhaseUnlocked(targetPhase)) {
+              set({
+                playerPos: finalPos,
+                playerPath: [],
+                playerFacing: facing,
+                pendingInteractionChar: null,
+                lastConsequence: `Waiting for your instructor to unlock Phase ${targetPhase}.`,
+              });
+              return;
+            }
             if (p8.phase8Active) {
               if (pending === 'ravi') p8.openDrawer(p8.scene >= 9 ? 'final_completion' : 'final_review');
               else if (pending === 'arjun') p8.openDrawer('commercial_review');
@@ -605,7 +660,6 @@ export const useSimulationStore = create<SimulationState>()(
               set({ playerPos: finalPos, playerPath: [], playerFacing: facing, pendingInteractionChar: null });
               return;
             }
-            const p7 = useNorthstarPhase7Store.getState();
             if (p7.phase7Active) {
               if (pending === 'arjun') p7.openDrawer(p7.scene >= 5 ? 'unit_economics' : 'perf_review');
               else if (pending === 'karan') p7.openDrawer('observability_logs');
@@ -614,7 +668,6 @@ export const useSimulationStore = create<SimulationState>()(
               set({ playerPos: finalPos, playerPath: [], playerFacing: facing, pendingInteractionChar: null });
               return;
             }
-            const p6 = useNorthstarPhase6Store.getState();
             if (p6.phase6Active) {
               if (pending === 'ravi') p6.openDrawer('deploy_kickoff');
               else if (pending === 'karan') p6.openDrawer('deploy_strategy');
@@ -625,7 +678,6 @@ export const useSimulationStore = create<SimulationState>()(
               set({ playerPos: finalPos, playerPath: [], playerFacing: facing, pendingInteractionChar: null });
               return;
             }
-            const p5 = useNorthstarPhase5Store.getState();
             if (p5.phase5Active) {
               if (pending === 'ravi') {
                 p5.openDrawer(p5.scene === 10 ? 'uat_demo' : p5.scene === 9 ? 'mid_project_challenge' : 'exec_kickoff');
@@ -639,7 +691,6 @@ export const useSimulationStore = create<SimulationState>()(
               set({ playerPos: finalPos, playerPath: [], playerFacing: facing, pendingInteractionChar: null });
               return;
             }
-            const p4 = useNorthstarPhase4Store.getState();
             if (p4.phase4Active) {
               if (pending === 'ravi') {
                 p4.openDrawer(p4.scene === 9 ? 'phase4_complete' : p4.planSubmitted ? 'execution_approval' : 'ravi_execution_handoff');
@@ -653,7 +704,6 @@ export const useSimulationStore = create<SimulationState>()(
               set({ playerPos: finalPos, playerPath: [], playerFacing: facing, pendingInteractionChar: null });
               return;
             }
-            const p3 = useNorthstarPhase3Store.getState();
             if (p3.phase3Active) {
               if (pending === 'ravi') {
                 p3.openDrawer(
@@ -688,7 +738,6 @@ export const useSimulationStore = create<SimulationState>()(
               });
               return;
             }
-            const p2 = useNorthstarPhase2Store.getState();
             if (p2.phase2Active) {
               if (pending === 'ravi') {
                 p2.openDrawer(

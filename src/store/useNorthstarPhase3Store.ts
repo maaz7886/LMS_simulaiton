@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { simZustandStorage } from './simStorage';
+import { isCohortPhaseUnlocked } from './cohortSync';
 import {
   OpportunityRowId,
   PHASE3_DECISIONS,
@@ -551,7 +552,10 @@ export const useNorthstarPhase3Store = create<NorthstarPhase3State>()(
 
       unlockPhase3: () => set({ phase3Locked: false }),
       lockPhase3: () => set({ phase3Locked: true, phase3Active: false, activeDrawer: null }),
-      enterPhase3: () => set({ phase3Active: true, phase3Locked: false }),
+      enterPhase3: () => {
+        if (!isCohortPhaseUnlocked(3)) return;
+        set({ phase3Active: true, phase3Locked: false });
+      },
       exitToPhase2: () => set({ phase3Active: false, activeDrawer: null }),
       togglePhase3Pause: () => set((s) => ({ phase3Paused: !s.phase3Paused })),
       openDrawer: (drawer) => set({ activeDrawer: drawer }),

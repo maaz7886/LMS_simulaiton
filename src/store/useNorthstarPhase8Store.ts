@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { simZustandStorage } from './simStorage';
+import { isCohortPhaseUnlocked } from './cohortSync';
 import { useNorthstarPhase1Store, computePhase1Totals } from './useNorthstarPhase1Store';
 import { useNorthstarPhase2Store, computePhase2Totals } from './useNorthstarPhase2Store';
 import { useNorthstarPhase3Store, computePhase3Totals } from './useNorthstarPhase3Store';
@@ -450,6 +451,13 @@ export const useNorthstarPhase8Store = create<NorthstarPhase8State>()(
       unlockPhase8: () => set({ phase8Locked: false }),
       lockPhase8: () => set({ phase8Locked: true, phase8Active: false, activeDrawer: null }),
       enterPhase8: (allowPracticeOverride = true) => {
+        if (!isCohortPhaseUnlocked(8)) {
+          return {
+            entered: false,
+            practiceMode: false,
+            reason: 'Waiting for your instructor to unlock Phase 8.',
+          };
+        }
         const p7 = useNorthstarPhase7Store.getState();
         const p7Approved = p7.approvedForPhase8 && p7.instructorReviewed && !p7.practiceMode;
         if (!p7Approved && !allowPracticeOverride) {

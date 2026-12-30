@@ -22,6 +22,7 @@ import {
 import {
   CohortSharedState,
   getCohortState,
+  isCohortPhaseUnlocked,
   subscribeCohortState,
 } from './store/cohortSync';
 import {
@@ -527,6 +528,27 @@ export const App: React.FC = () => {
                   const p4 = useNorthstarPhase4Store.getState();
                   const p3 = useNorthstarPhase3Store.getState();
                   const p2 = useNorthstarPhase2Store.getState();
+                  const targetPhase = p8.phase8Active
+                    ? 8
+                    : p7.phase7Active
+                      ? 7
+                      : p6.phase6Active
+                        ? 6
+                        : p5.phase5Active
+                          ? 5
+                          : p4.phase4Active
+                            ? 4
+                            : p3.phase3Active
+                              ? 3
+                              : p2.phase2Active
+                                ? 2
+                                : 1;
+                  if (!isCohortPhaseUnlocked(targetPhase)) {
+                    useSimulationStore.setState({
+                      lastConsequence: `Waiting for your instructor to unlock Phase ${targetPhase}.`,
+                    });
+                    return;
+                  }
                   if (p8.phase8Active) {
                     p8.openDrawer(p8.scene >= 9 ? 'final_completion' : 'exec_presentation');
                   } else if (p7.phase7Active) {
@@ -612,6 +634,7 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
+                  clearRemoteSyncError();
                   if (p8Active) useNorthstarPhase8Store.getState().exitToPhase7();
                   else if (p7Active) useNorthstarPhase7Store.getState().exitToPhase6();
                   else if (p6Active) useNorthstarPhase6Store.getState().exitToPhase5();

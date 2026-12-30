@@ -37,7 +37,7 @@ import {
   TicketId,
   WorkflowStepIndex,
 } from '../data/northstarPhase1Data';
-import { isCohortPhaseUnlocked } from '../store/cohortSync';
+import { isCohortPhaseUnlocked, subscribeCohortState } from '../store/cohortSync';
 import { computePhase1Totals, useNorthstarPhase1Store } from '../store/useNorthstarPhase1Store';
 import { useNorthstarPhase2Store } from '../store/useNorthstarPhase2Store';
 import { useNorthstarPhase3Store } from '../store/useNorthstarPhase3Store';
@@ -199,6 +199,9 @@ export const NorthstarPhase1Overlay: React.FC = () => {
     p1_q23: p1.decisionAnswers.p1_q23?.justification ?? '',
     p1_q24: p1.decisionAnswers.p1_q24?.justification ?? '',
   });
+  const [, setCohortTick] = useState(0);
+
+  useEffect(() => subscribeCohortState(() => setCohortTick((v) => v + 1)), []);
 
   useEffect(() => {
     if (p1.activeDrawer !== 'pm_workstation' || !p1.timerRunning) return;

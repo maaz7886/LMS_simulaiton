@@ -339,8 +339,7 @@ export const NorthstarPhase4Overlay: React.FC = () => {
 
   void cohortTick;
   const phase5CohortUnlocked = isCohortPhaseUnlocked(5);
-  const p5StoreLocked = useNorthstarPhase5Store((s) => s.phase5Locked);
-  const p5LockedByInstructor = p4.phase5Locked || p5StoreLocked || !phase5CohortUnlocked;
+  const p5LockedByInstructor = !phase5CohortUnlocked;
   const canEnterPhase5 = Boolean(p4.planRubric?.approved) && !p5LockedByInstructor;
   const phase5BlockReason = !p4.planRubric?.approved
     ? 'Complete and approve the Execution Plan (Scene 08–09) first.'
