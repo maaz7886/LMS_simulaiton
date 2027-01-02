@@ -1,4 +1,4 @@
-import { Session, User as AuthUser } from '@supabase/supabase-js';
+import { isAuthApiError, isAuthSessionMissingError, Session, User as AuthUser } from '@supabase/supabase-js';
 import {
   hasFallbackSessionToken,
   isAivalyticsProdDomain,
@@ -285,10 +285,18 @@ async function verifyLiveSessionUser(): Promise<AuthUser | null> {
   if (!supabase) return null;
   const { data, error } = await supabase.auth.getUser();
   if (error || !data?.user) {
-    try {
-      await supabase.auth.signOut({ scope: 'local' });
-    } catch {
-      // Ignore cleanup errors
+    // The session cookie is shared with the LMS, so clearing it also signs the
+    // user out there. Only do that when Supabase rejects the session itself,
+    // not on network failures, rate limits or server errors.
+    const sessionRejected =
+      isAuthSessionMissingError(error) ||
+      (isAuthApiError(error) && (error.status === 401 || error.status === 403));
+    if (sessionRejected) {
+      try {
+        await supabase.auth.signOut({ scope: 'local' });
+      } catch {
+        // Ignore cleanup errors
+      }
     }
     return null;
   }
