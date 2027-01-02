@@ -29,7 +29,16 @@ export function resolveLmsPortalUrl(): string {
     return `${window.location.protocol}//lms.aivalytics.com`;
   }
   if (configured) return configured;
-  return 'http://localhost:3000';
+  return import.meta.env.DEV ? 'http://localhost:3000' : 'https://lms.aivalytics.com';
+}
+
+/**
+ * Hosts outside `aivalytics.com` (workers.dev, pages.dev, localhost) never receive
+ * the shared LMS cookie, so they sign in on the page with the same LMS account.
+ * On `*.aivalytics.com` this is false and the shared cookie is used instead.
+ */
+export function usesDirectLmsLogin(): boolean {
+  return isSupabaseConfigured && !isAivalyticsProdDomain();
 }
 
 export function getSupabaseAuthStorageKey(): string | null {

@@ -6,8 +6,12 @@ import {
   purgeLegacyLocalAuthTokens,
   readLiveCookieSessionPayload,
   supabase,
+  usesDirectLmsLogin,
 } from '../lib/supabaseClient';
 import { clearAllLegacySimStorage } from './simStorage';
+
+export const SIGN_IN_PROMPT =
+  'Please sign in through the AIvalytics LMS to launch the simulation.';
 
 export type SimRole = 'ADMIN' | 'learner';
 
@@ -255,11 +259,39 @@ async function resolveUserRecord(authUser: AuthUser): Promise<LmsAuthProfile> {
   }
 }
 
+/**
+ * Signs in with the learner's LMS email and password on hosts that cannot read
+ * the shared LMS cookie. Creates a session separate from the LMS one; the
+ * onAuthStateChange listener then verifies it and loads the LMS profile.
+ * Returns an error message, or null on success.
+ */
+export async function signInWithLmsCredentials(
+  email: string,
+  password: string
+): Promise<string | null> {
+  if (!supabase || !usesDirectLmsLogin()) {
+    return 'Please sign in through the AIvalytics LMS.';
+  }
+  try {
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password,
+    });
+    if (!error) return null;
+    if (error.code === 'invalid_credentials') return 'Email or password is incorrect.';
+    if (error.status === 429) return 'Too many attempts. Please wait a minute and try again.';
+    return `Could not sign in: ${error.message}`;
+  } catch {
+    return 'Could not reach the sign-in service. Check your connection and try again.';
+  }
+}
+
 export async function signOutLmsSession(): Promise<void> {
   resolvedUserId = null;
   if (supabase) {
     try {
-      await supabase.auth.signOut({ scope: 'global' });
+      // A direct login is its own session, so leave the learner's LMS session alone
+      await supabase.auth.signOut({ scope: usesDirectLmsLogin() ? 'local' : 'global' });
     } catch {
       try {
         await supabase.auth.signOut({ scope: 'local' });
@@ -277,7 +309,9 @@ export async function signOutLmsSession(): Promise<void> {
     fullName: null,
     role: 'learner',
     cohort: null,
-    error: 'Signed out. Please sign in through the AIvalytics LMS to continue.',
+    error: usesDirectLmsLogin()
+      ? 'You are signed out.'
+      : 'Signed out. Please sign in through the AIvalytics LMS to continue.',
   });
 }
 
@@ -354,7 +388,10 @@ export async function initLmsSession(): Promise<LmsAuthProfile> {
         if (event === 'TOKEN_REFRESHED' && resolvedUserId === session.user.id) {
           return;
         }
-        void verifyLiveSessionUser().then((verified) => {
+        if (resolvedUserId === null && currentAuthState.status === 'unauthenticated') {
+          setAuthState({ ...currentAuthState, status: 'loading', error: null });
+        }
+        void verifyLiveSessionUser().catch(() => null).then((verified) => {
           if (!verified) {
             resolvedUserId = null;
             setAuthState({
@@ -417,7 +454,7 @@ export async function initLmsSession(): Promise<LmsAuthProfile> {
         fullName: null,
         role: 'learner',
         cohort: null,
-        error: 'Please sign in through the AIvalytics LMS to launch the simulation.',
+        error: SIGN_IN_PROMPT,
       };
       setAuthState(unauth);
       return unauth;

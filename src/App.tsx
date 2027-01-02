@@ -7,6 +7,7 @@ import {
   isAivalyticsProdDomain,
   isSupabaseConfigured,
   resolveLmsPortalUrl,
+  usesDirectLmsLogin,
 } from './lib/supabaseClient';
 import { buildSimPath, parseSimRoute } from './lib/simRouter';
 import {
@@ -33,6 +34,7 @@ import {
   subscribeRemoteSyncStatus,
 } from './store/remotePersistence';
 import { useSimulationStore } from './store/useSimulationStore';
+import { LmsLoginScreen } from './screens/LmsLoginScreen';
 import { CompanyIntroScreen } from './screens/CompanyIntroScreen';
 import { InstructorScreen } from './screens/InstructorScreen';
 import { IsometricOffice } from './environment/IsometricOffice';
@@ -276,6 +278,10 @@ export const App: React.FC = () => {
         </p>
       </div>
     );
+  }
+
+  if (usesDirectLmsLogin() && auth.status === 'unauthenticated') {
+    return <LmsLoginScreen notice={auth.error} />;
   }
 
   if (requireLmsSso && auth.status === 'unauthenticated') {
